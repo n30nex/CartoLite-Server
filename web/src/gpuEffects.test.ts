@@ -50,8 +50,9 @@ it('keeps date-line breaks and fades the trail without partially emitting an ove
   expect(batch.packet(points, points[2]!, '#4080c0', 'tick')).toBe(true); batch.draw();
   // One trail quad, then glow, outline, core and highlight. No seam-spanning line.
   expect(capture.count()).toBe(30);
-  expect(capture.pixels()[7]).toBeCloseTo(.95 * .06);
-  expect(capture.pixels()[16]).toBeCloseTo(.95);
+  // The first of two segments fades from transparent to half intensity.
+  expect(capture.pixels()[7]).toBe(0);
+  expect(capture.pixels()[16]).toBeCloseTo(.49);
   expect(batch.packet(Array.from({ length: 4_001 }, () => points[0]!), points[0]!, '#4080c0', 'tick')).toBe(false);
   batch.draw(); expect(capture.count()).toBe(30);
   expect(batch.disc({ x: NaN, y: 0 }, 2, '#ffffff', 1)).toBe(false);

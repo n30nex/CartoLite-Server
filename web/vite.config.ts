@@ -16,6 +16,9 @@ export default defineConfig({
         // Keep shared controls, projections and effects together. Entry points
         // and MapLibre stay separate, so Netgraph never loads the basemap.
         codeSplitting: { groups: [
+          // Keep the first state request independent of graphics, audio and UI.
+          { name: 'snapshot', test: /[\\/]src[\\/]initialState\.ts$/, priority: 36, includeDependenciesRecursively: false },
+          { name: 'maplibre', test: /[\\/]node_modules[\\/]maplibre-gl[\\/]/, priority: 30, includeDependenciesRecursively: false },
           { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/, priority: 30, includeDependenciesRecursively: false },
           { name: 'arcade', test: /[\\/]src[\\/](?:firehose|pachinko)[\\/]/, priority: 20, includeDependenciesRecursively: false },
           { name: 'scene3d', test: /[\\/]src[\\/](?:sceneMaterials|sceneFraming)\.ts$/, priority: 25, includeDependenciesRecursively: false },
@@ -25,6 +28,7 @@ export default defineConfig({
         ] },
       },
       input: {
+        initialState: inputPath('src/initialState.ts'),
         main: inputPath('index.html'),
         terminal: inputPath('src/terminal.ts'),
         netgraph: inputPath('netgraph/index.html'),

@@ -1,6 +1,6 @@
 import { mapEffects } from './gpuEffects';
 import { stableHash as stableVisualHash } from './trafficVisuals';
-import { canvasColorWithAlpha as withAlpha, displayColor, displayPreferences, displayResidueAge, lightScene, lineDash, residueLifetime, prefersReducedMotion, effectStrength } from './displayPreferences';
+import { canvasColorWithAlpha as withAlpha, displayColor, displayPreferences, displayResidueAge, lightScene, scenePalette, lineDash, residueLifetime, prefersReducedMotion, effectStrength } from './displayPreferences';
 import type * as maplibregl from 'maplibre-gl';
 import type { EndpointV2, ObserverPacketEventV2, PacketView, RoutePacketView, RouteSegmentView } from './types';
 import { TerrainProjector, surfaceArc, surfacePathPoint, surfaceTrail, traceSurfacePath, type SurfacePoint } from './terrainProjection';
@@ -868,7 +868,15 @@ export class PacketAnimator {
     this.#context.globalAlpha = 1;
     this.#context.fillStyle = displayColor(color);
     this.#context.beginPath();
-    this.#context.arc(point.x, point.y, (quality === 'low' ? 1.5 : 1.85) * (longHaul ? 1.18 : 1) * scale, 0, Math.PI * 2);
+    this.#context.arc(point.x, point.y, (quality === 'low' ? 2.1 : 2.45) * (longHaul ? 1.18 : 1) * scale, 0, Math.PI * 2);
+    const palette = scenePalette();
+    this.#context.strokeStyle = palette.outline;
+    this.#context.lineWidth = 1.8 * scale;
+    this.#context.stroke();
+    this.#context.fill();
+    this.#context.beginPath();
+    this.#context.fillStyle = palette.core;
+    this.#context.arc(point.x, point.y, scale, 0, Math.PI * 2);
     this.#context.fill();
     if (quality !== 'low') {
       this.#context.strokeStyle = withAlpha(color, 0.9);
@@ -965,14 +973,19 @@ export class PacketAnimator {
   ): void {
     if (timing.opacity <= 0) return;
     const radius = 5 + easeOutCubic(timing.progress) * (simple ? (longHaul ? 12 : 8) : longHaul ? 22 : 14);
-    if (this.#gpu.batch.disc(point, radius, color, timing.opacity * .85, 2, true)) return;
+    if (this.#gpu.batch.disc(point, radius, color, timing.opacity * .95, 2, true)) {
+      if (!simple && effectStrength() > .75) {
+        this.#gpu.batch.disc(point, radius * .58, color, timing.opacity * .42, 2, true);
+      }
+      return;
+    }
     this.#context.strokeStyle = withAlpha(color, timing.opacity * 0.72);
     this.#context.lineWidth = simple ? (longHaul ? 1.55 : 1.2) : longHaul ? 1.9 : 1.5;
     this.#context.beginPath();
     surfaceArc(this.#context, point, radius);
     this.#context.stroke();
-    if (simple) return;
-    this.#context.strokeStyle = withAlpha(color, timing.opacity * 0.28);
+    if (simple || effectStrength() <= .75) return;
+    this.#context.strokeStyle = withAlpha(color, timing.opacity * 0.42);
     this.#context.beginPath();
     surfaceArc(this.#context, point, radius * 0.58);
     this.#context.stroke();

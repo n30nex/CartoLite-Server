@@ -7,7 +7,7 @@ export const visualCenter: [number, number] = [-80.35, 43.45];
 const cors = { 'access-control-allow-origin': '*' };
 const layers = ['landcover', 'landuse', 'water', 'waterway', 'boundary', 'transportation', 'water_name', 'place', 'building'];
 
-export async function visualFixture(page: Page, zoom = 10.2, detail = false): Promise<StateV2> {
+export async function visualFixture(page: Page, zoom = 10.2, detail = false, startup: 'fixture' | 'default' | 'clusters' = 'fixture'): Promise<StateV2> {
   const now = Date.now();
   const nodes = [
     { id: 'visual-a', label: detail ? 'Visual Alpha 🌲 Wide name' : 'Visual Alpha', lng: visualCenter[0], lat: visualCenter[1] },
@@ -22,9 +22,10 @@ export async function visualFixture(page: Page, zoom = 10.2, detail = false): Pr
   };
   await page.route('**/api/state', (route) => route.fulfill({ json: state }));
   await page.route('**/api/config', (route) => route.fulfill({ json: { schemaVersion: 1, basemap: { provider: 'openfreemap' } } }));
-  await page.addInitScript(({ center, zoom, detail }) => {
+  await page.addInitScript(({ center, zoom, detail, startup }) => {
     const ui = { routes: true, heatmap: false, clusters: false, hillshade: false, terrain3D: false, buildings: false, mapLabels: detail, nodeLabels: detail, livePackets: true, routeWindow: '24h' };
-    for (const key of ['cartolite:ui:v1', 'cartolite-server:ui:v1','cartolite:terminal-ui:v1','cartolite-server:terminal-ui:v1']) if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(ui));
+    if (startup === 'clusters') { ui.clusters = true; ui.hillshade = true; }
+    if (startup !== 'default') for (const key of ['cartolite:ui:v1', 'cartolite-server:ui:v1','cartolite:terminal-ui:v1','cartolite-server:terminal-ui:v1']) if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(ui));
     for (const prefix of ['cartolite:view:v3', 'cartolite-server:view:v1']) for (const kind of ['desktop', 'mobile']) {
       if (!localStorage.getItem(`${prefix}:${kind}`)) localStorage.setItem(`${prefix}:${kind}`, JSON.stringify({ center, zoom }));
     }
@@ -42,7 +43,7 @@ export async function visualFixture(page: Page, zoom = 10.2, detail = false): Pr
       close(): void { if(this.readyState===2)return;this.readyState = 2;document.documentElement.dataset.fixtureStreamsActive=String(Math.max(0,Number(document.documentElement.dataset.fixtureStreamsActive??0)-1)); window.removeEventListener('visual-packet', this.receive); window.removeEventListener('visual-node', this.node); window.removeEventListener('visual-hello', this.hello); }
     }
     Object.defineProperty(window, 'EventSource', { value: FixtureStream });
-  }, { center: visualCenter, zoom, detail });
+  }, { center: visualCenter, zoom, detail, startup });
 
   const tilejson = { tilejson: '3.0.0', minzoom: 0, maxzoom: 14, tiles: ['https://tiles.openfreemap.org/fixture/{z}/{x}/{y}.pbf'], vector_layers: layers.map((id) => ({ id, fields: {} })) };
   await page.route('https://tiles.openfreemap.org/planet', (route) => route.fulfill({ headers: cors, json: tilejson }));
@@ -51,10 +52,8 @@ export async function visualFixture(page: Page, zoom = 10.2, detail = false): Pr
     const parts = /fixture\/(\d+)\/(\d+)\/(\d+)/.exec(route.request().url())!;
     return route.fulfill({ headers: cors, contentType: 'application/x-protobuf', body: buildingTile(Number(parts[1]), Number(parts[2]), Number(parts[3]), detail) });
   });
-  // The public Mapterhorn TileJSON omits zoom bounds; the application supplies them.
-  await page.route('https://tiles.mapterhorn.com/tilejson.json', (route) => route.fulfill({ headers: cors, json: { tilejson: '3.0.0', tiles: ['https://tiles.mapterhorn.com/fixture/{z}/{x}/{y}.webp'], encoding: 'terrarium' } }));
   const dem = flatTerrain();
-  await page.route('https://tiles.mapterhorn.com/fixture/**', (route) => route.fulfill({ headers: cors, contentType: 'image/png', body: dem }));
+  await page.route('https://elevation-tiles-prod.s3.amazonaws.com/terrarium/**', (route) => route.fulfill({ headers: cors, contentType: 'image/png', body: dem }));
   return state;
 }
 
@@ -85,7 +84,7 @@ function buildingTile(z: number, x: number, y: number, detail: boolean): Buffer 
 }
 
 function flatTerrain(): Buffer {
-  const size = 128;
+  const size = 256;
   const pixels = Buffer.alloc((size * 4 + 1) * size);
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) pixels.set([128, 0, 0, 255], y * (size * 4 + 1) + 1 + x * 4);
   const header = Buffer.alloc(13); header.writeUInt32BE(size, 0); header.writeUInt32BE(size, 4); header[8] = 8; header[9] = 6;

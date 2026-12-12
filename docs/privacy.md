@@ -8,6 +8,6 @@ The Node Finder searches already-downloaded public labels in the browser. Querie
 
 The browser stores only separate desktop/mobile views, map layer and route-window choices, and `{enabled, volume, scene}` sound preferences. Remembered sound still requires a fresh user gesture. There are no cookies, accounts, analytics, advertising identifiers, or visitor logs.
 
-Topography and 3D make attributed elevation-tile requests to Mapterhorn. Default geography/buildings use OpenFreeMap; optional CARTO geography uses the operator's public browser key. These tile requests contain no MeshCore traffic data or added visitor identifier.
+New Map views enable Topo by default. The browser requests Mapzen elevation tiles for the visible area from `elevation-tiles-prod.s3.amazonaws.com`. The provider receives the visitor’s network address and requested tile coordinates. CartoLite adds no traffic data, browser keys or visitor identifiers. Turn off both Topo and 3D to stop new elevation requests. Terminal starts with both off. OpenFreeMap supplies default geography and buildings. Optional CARTO geography uses an operator-supplied public browser key.
 
 The atomic server checkpoint contains current topology and private resolver keys needed for restart. Treat it as private operational data: back it up encrypted, never publish it, and never attach a live copy to an issue.

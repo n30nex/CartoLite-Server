@@ -1,3 +1,4 @@
+import { takeConfiguration } from './initialState';
 import type { StyleSpecification } from 'maplibre-gl';
 import type { BasemapStyle } from './preferences';
 import type { PublicMapConfig } from './types';
@@ -10,17 +11,11 @@ export function basemapProvider(): 'openfreemap' | 'carto' { return basemap.prov
 export function basemapFontStack(): string[] { return [basemap.provider === 'carto' ? 'Open Sans Regular' : 'Noto Sans Regular']; }
 
 export async function loadBasemapConfiguration(): Promise<void> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8_000);
-  try {
-    const response = await fetch('/api/config', { cache: 'no-store', credentials: 'same-origin', signal: controller.signal });
-    if (!response.ok) throw new Error('Map configuration is unavailable');
-    const value = await response.json() as Partial<PublicMapConfig> | null;
-    if (value?.schemaVersion !== 1 || !value.basemap || !['openfreemap', 'carto'].includes(value.basemap.provider)) throw new Error('Map configuration is invalid');
-    const key = value.basemap.cartoBrowserKey;
-    if (value.basemap.provider === 'carto' && (typeof key !== 'string' || key.length === 0 || key.length > 8192 || /\s/.test(key))) throw new Error('CARTO browser configuration is invalid');
-    basemap = value.basemap.provider === 'carto' ? { provider: 'carto', cartoBrowserKey: key } : { provider: 'openfreemap' };
-  } finally { clearTimeout(timeout); }
+  const value = await takeConfiguration() as Partial<PublicMapConfig> | null;
+  if (value?.schemaVersion !== 1 || !value.basemap || !['openfreemap', 'carto'].includes(value.basemap.provider)) throw new Error('Map configuration is invalid');
+  const key = value.basemap.cartoBrowserKey;
+  if (value.basemap.provider === 'carto' && (typeof key !== 'string' || key.length === 0 || key.length > 8192 || /\s/.test(key))) throw new Error('CARTO browser configuration is invalid');
+  basemap = value.basemap.provider === 'carto' ? { provider: 'carto', cartoBrowserKey: key } : { provider: 'openfreemap' };
 }
 
 export function cartoVectorStyle(apiKey?: string, style: BasemapStyle = 'dark'): StyleSpecification {
@@ -312,7 +307,13 @@ function withKey(url: string, apiKey: string): string {
 // The same vector source and layer IDs stay alive through a style change.
 // Colours are local; changing appearance never reloads the live map or feed.
 const BASEMAP_COLORS: Record<BasemapStyle, Record<string, string>> = {
-  dark: {},
+  dark: {
+    '#0b151b': '#1c1d30', '#142720': '#262c3c', '#16271f': '#272d3f', '#111d20': '#222436',
+    '#18242a': '#252738', '#172820': '#252b39', '#1b2a22': '#2d3043', '#142126': '#292a3c',
+    '#071f2b': '#0d1323', '#245061': '#354968', '#708792': '#8b93b4', '#4b626c': '#636e95',
+    '#34444b': '#4a526d', '#2a383e': '#393f57', '#628b9b': '#8daace', '#08161d': '#101323',
+    '#93a5ad': '#b6bcd0', '#899ca5': '#a1abc6', '#c1d0d6': '#ebeafa', '#a9bbc3': '#c6cce3',
+  },
   light: {
     '#0b151b': '#eef1ee', '#142720': '#d7e2d5', '#16271f': '#e0e8db', '#111d20': '#e6eae1',
     '#18242a': '#e0e2de', '#172820': '#d2dfd0', '#1b2a22': '#dae2d4', '#142126': '#e7e9e3',

@@ -14,7 +14,7 @@ test('renders the live route map and privacy-safe state', async ({ page }, testI
   const mapStyleErrors = captureMapStyleErrors(page);
   const consoleErrors = captureConsoleErrors(page);
   const basemapResponses = { tileJSON: 0, vector: 0, glyph: 0 };
-  const terrainResponses = { tileJSON: 0, dem: 0 };
+  const terrainResponses = { dem: 0, creditLeaks: 0 };
   const rasterRequests: string[] = [];
   page.on('request', (request) => {
     if (/basemaps\.cartocdn\.com\/.+\.(?:png|jpg)(?:\?|$)|dark_all/i.test(request.url())) rasterRequests.push(request.url());
@@ -25,8 +25,10 @@ test('renders the live route map and privacy-safe state', async ({ page }, testI
     if (new URL(url).hostname === 'tiles.openfreemap.org' && new URL(url).pathname === '/planet') basemapResponses.tileJSON += 1;
     else if (new URL(url).hostname === 'tiles.openfreemap.org' && new URL(url).pathname.startsWith('/planet/')) basemapResponses.vector += 1;
     else if (url.includes('/fonts/') && url.includes('.pbf')) basemapResponses.glyph += 1;
-    else if (url.includes('tiles.mapterhorn.com/tilejson.json')) terrainResponses.tileJSON += 1;
-    else if (url.includes('tiles.mapterhorn.com/') && !url.includes('/tilejson.json')) terrainResponses.dem += 1;
+    else if (url.startsWith('https://elevation-tiles-prod.s3.amazonaws.com/terrarium/') && response.ok()) {
+      if (new URL(url).search) terrainResponses.creditLeaks++;
+      if (response.headers()['content-type']?.includes('image/png')) terrainResponses.dem++;
+    }
   });
   const stateResponse = page.waitForResponse((response) => response.url().endsWith('/api/state') && response.ok());
   await page.goto('/');
@@ -53,7 +55,7 @@ test('renders the live route map and privacy-safe state', async ({ page }, testI
     animationName: 'none',
     backgroundImage: 'none',
   });
-  await expect(page.locator('#status-text')).not.toHaveText('Starting…');
+  await expect(page.locator('#status')).not.toHaveAttribute('data-state', 'loading');
   const routeWindow = page.locator('#route-window');
   const layersSummary = page.locator('#layers-summary');
   if (mobile) {
@@ -144,14 +146,17 @@ test('renders the live route map and privacy-safe state', async ({ page }, testI
   await openMapOptions(page);
   await clustersButton.click();
   await expect(page.locator('#map')).toHaveAttribute('data-clusters-visible', 'true');
-  await expect(hillshadeButton).toHaveAttribute('aria-pressed', 'false');
+  await expect(hillshadeButton).toHaveAttribute('aria-pressed', 'true');
+  await openMapOptions(page);
+  await hillshadeButton.click();
+  await expect(page.locator('#map')).toHaveAttribute('data-hillshade-visible', 'false');
   await openMapOptions(page);
   await hillshadeButton.click();
   await expect(page.locator('#map')).toHaveAttribute('data-hillshade-visible', 'true');
   await expect(page.locator('#map')).toHaveAttribute('data-terrain-ready', 'true');
-  await expect.poll(() => terrainResponses.tileJSON, { message: 'terrain TileJSON should load' }).toBeGreaterThan(0);
+  expect(terrainResponses.creditLeaks, 'No browser keys or parameters on public Mapzen tiles').toBe(0);
   await expect.poll(() => terrainResponses.dem, { message: 'terrain elevation tiles should load' }).toBeGreaterThan(0);
-  await expect(page.locator('.maplibregl-ctrl-attrib-inner')).toContainText('Mapterhorn');
+  await expect(page.locator('.maplibregl-ctrl-attrib-inner')).toContainText('Mapzen');
   await openMapOptions(page);
   await terrainButton.click();
   await expect(page.locator('#map')).toHaveAttribute('data-terrain3d', 'true');

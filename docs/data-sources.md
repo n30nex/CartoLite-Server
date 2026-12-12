@@ -12,7 +12,9 @@ Operators can choose CARTO using the runtime secret override described in [Deplo
 
 ## Optional terrain
 
-Topography and 3D use Mapterhorn's public TileJSON endpoint at `https://tiles.mapterhorn.com/tilejson.json`. MapLibre reads its Terrarium elevation tiles only after a visitor enables Topography or 3D. No MQTT data or visitor identifier is added to those requests.
+Map uses [Mapzen Terrain Tiles on AWS Open Data](https://registry.opendata.aws/terrain-tiles/) for hillshade and optional 3D. Separate Terrarium sources use 256-pixel PNGs at `https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png`. Neither a CARTO key nor mesh data is sent to that host. New map views request shaded relief after starting the network layers. Switch off Topo and 3D to avoid elevation requests. Terminal retains its separate flat default.
+
+Canada terrain contains information licensed under the [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada). Terrain credits include USGS, NOAA, ArcticDEM and regional data providers. See the [full source credits and terms](https://github.com/tilezen/joerd/blob/master/docs/attribution.md).
 
 No country, regional-boundary, geocoding, weather, analytics, or history source is bundled.
 

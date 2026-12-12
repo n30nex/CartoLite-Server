@@ -68,7 +68,7 @@ test('reports missing tiles while keeping node data and Netgraph available', asy
   await visualFixture(page);
   await page.route('https://tiles.openfreemap.org/fixture/**', (route) => route.abort());
   await page.goto('/');
-  await expect(page.locator('#status')).toHaveAttribute('title', '3 nodes · 1 routes');
+  await expect(page.locator('#status')).toHaveAttribute('title', '3 nodes · 1 route');
   await expect(page.locator('#map-notice')).toBeVisible();
   await expect(page.locator('#map-notice')).toContainText('Some map details could not load');
   await page.goto('/netgraph/');
@@ -109,7 +109,7 @@ test('renders buildings in desktop 3D after upgrading a cached map worker', asyn
   await page.route(/\/assets\/maplibre-gl-worker-[^/?]+\.js(?:\?.*)?$/, async (route) => {
     const response = await route.fetch();
     const headers = response.headers();
-    if (!new URL(route.request().url()).search) {
+    if (new URL(route.request().url()).searchParams.get('policy') !== 'mapzen-v2') {
       headers['content-security-policy'] = "connect-src 'self' https://*.basemaps.cartocdn.com https://tiles.mapterhorn.com";
     }
     await route.fulfill({ response, headers });

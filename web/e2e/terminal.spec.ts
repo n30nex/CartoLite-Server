@@ -100,11 +100,35 @@ test('Terminal preserves roads, landscape detail and measured label spacing', as
 test('Terminal keeps geographic controls, live packets and device display choices', async ({ page }, info) => {
   test.slow();
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-  await visualFixture(page); await page.goto('/terminal/');
+  await visualFixture(page);
+  let pbf = 0;
+  page.on('response', response => { if (response.url().includes('/fixture/') && response.ok()) pbf++; });
+  await page.addInitScript(() => window.addEventListener('cartolite-map-ready', event => {
+    const map = (event as CustomEvent).detail.view.map;
+    Object.assign(window, { terminalEvidence: () => ({
+      loaded: map.isSourceLoaded('carto'), visibleWater: map.queryRenderedFeatures({ layers: ['basemap-water'] }).length,
+      sourceWater: map.querySourceFeatures('carto', { sourceLayer: 'water' }).length,
+      background: map.getPaintProperty('basemap-water','fill-color'),
+      graphicsError: map.getCanvas().getContext('webgl2')?.getError(),
+      grid: map.getContainer().dataset.terminalGridCells,
+      layerOrder: ['basemap-water','terminal-graphics','route-exact-webgl'].map(id => map.getLayersOrder().indexOf(id)),
+    }) });
+  }));
+  await page.goto('/terminal/');
   const map = page.locator('#map'), grid = page.locator('#terminal-map');
   await expect(map).toHaveAttribute('data-render-state', 'idle', { timeout: 10000 });
   await expect(map).toHaveAttribute('data-terminal-renderer','webgl2');
-  await expect.poll(() => blueGlyphPixels(page)).toBeGreaterThan(100);
+  try { await expect.poll(() => blueGlyphPixels(page)).toBeGreaterThan(100); }
+  catch (error) {
+    console.log('First Terminal frame', pbf, await map.evaluate(element => ({
+      ...(window as any).terminalEvidence(),
+      renderer: element.dataset.terminalRenderer, samples: element.dataset.terminalSamples,
+      glyphs: document.querySelector('#terminal-map')?.getAttribute('data-labels'),
+      geography: performance.getEntriesByType('resource').filter(entry => entry.name.includes('/fixture/')).length,
+      elapsed: Math.round(performance.now()),
+    })));
+    throw error;
+  }
   await expect.poll(async () => Number(await grid.getAttribute('data-labels'))).toBeGreaterThan(0);
   await expect(page.locator('.dock-views [aria-current="page"]')).toHaveText('Terminal');
   await expect(page.locator('#fatal')).toBeHidden();

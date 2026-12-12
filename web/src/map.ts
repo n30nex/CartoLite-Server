@@ -1,3 +1,4 @@
+import { installStationIcons } from './stationIcons';
 import { trafficNow } from './clock';
 import { followViewport } from './cinematicChrome';
 import { prefersReducedMotion as displayReducedMotion } from './displayPreferences';
@@ -20,7 +21,7 @@ import type {
 import { colorWithAlpha as alphaColor } from './trafficVisuals';
 import { basemapFontStack, basemapProvider, cartoVectorRequestURL, cartoVectorStyle } from './basemap';
 import { longitudeDelta } from './worldGeometry';
-import { DEFAULT_UI_PREFERENCES, viewClass, type UiPreferences } from './preferences';
+import { DEFAULT_UI_PREFERENCES, viewClass, type SavedView, type UiPreferences } from './preferences';
 import { FOLLOW_DWELL_MS, followEndpoints } from './liveFollow';
 import {
   buildNodeInspectorModel,
@@ -52,10 +53,11 @@ import type { EndpointV2, NodeV2, PacketView, RouteV2, StateV2 } from './types';
 
 // Worker responses cache their own CSP. Refresh that cache when providers change,
 // even if the bundled worker bytes (and their content hash) stay identical.
-maplibregl.setWorkerUrl(`${workerURL}?policy=openfreemap-v1`);
+maplibregl.setWorkerUrl(`${workerURL}?policy=mapzen-v2`);
 
 export const DEFAULT_CENTER: [number, number] = [0, 20];
 export const DEFAULT_ZOOM = 1.4;
+const WORLD_ZOOM = 1;
 export const DETAIL_ZOOM = 8.4;
 export const LIVE_FOLLOW_SAFE_RATIO = 0.6;
 export const LIVE_FOLLOW_MIN_INTERVAL_MS = FOLLOW_DWELL_MS;
@@ -74,9 +76,10 @@ const EMPTY_LINES: FeatureCollection<LineString> = { type: 'FeatureCollection', 
 const ACTIVITY_HEAT_SOURCE_ID = 'activity-heat-source';
 const NODE_SOURCE_ID = 'nodes';
 const NODE_CLUSTER_SOURCE_ID = 'node-clusters';
-const TERRAIN_SOURCE_ID = 'mapterhorn-dem';
-const HILLSHADE_SOURCE_ID = 'mapterhorn-hillshade-dem';
-const TERRAIN_TILEJSON_URL = 'https://tiles.mapterhorn.com/tilejson.json';
+const TERRAIN_SOURCE_ID = 'mapzen-dem';
+const HILLSHADE_SOURCE_ID = 'mapzen-hillshade-dem';
+const TERRAIN_TILES = 'https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png';
+const TERRAIN_CREDIT = 'Terrain <a href="https://registry.opendata.aws/terrain-tiles/">Mapzen</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Sources</a> · <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence – Canada</a>';
 const ROUTE_DETAIL_SOURCE_ID = 'route-details';
 const ROUTE_FOCUS_SOURCE_ID = 'route-focus';
 const FOLLOW_SOURCE_ID = 'live-follow-activity';
@@ -98,7 +101,10 @@ export const ROUTE_VISUAL_LAYER_IDS = [
   ...ROUTE_REGIONAL_LAYER_IDS
 ] as const;
 export const CLUSTER_HIGHLIGHT_LAYER_ID = 'cluster-highlight';
-export const CLUSTER_LAYER_IDS = ['clusters-glow', 'clusters', CLUSTER_HIGHLIGHT_LAYER_ID, 'cluster-count'] as const;
+const SINGLE_STATION = 'station-single';
+const SINGLE_HIT = 'station-single-hit';
+const STATION_ICONS = 'station-roles';
+export const CLUSTER_LAYER_IDS = [SINGLE_STATION, SINGLE_HIT, 'clusters-glow', 'clusters', CLUSTER_HIGHLIGHT_LAYER_ID, 'cluster-count'] as const;
 const NODE_GLOW_LAYER_ID = 'nodes-glow';
 const NODE_LAYER_ID = 'nodes';
 const NODE_CORE_LAYER_ID = 'node-core';
@@ -118,7 +124,8 @@ export const HEAT_RENDER_BUDGET = 600;
 const ROUTE_REPRESENTATION_EXACT = 'exact';
 const ROUTE_REPRESENTATION_NATIONAL = 'national';
 const ROUTE_REPRESENTATION_REGIONAL = 'regional';
-const ROUTE_SOURCE_BUILD_BATCH = 256;
+const ROUTE_SOURCE_BUILD_BATCH = 64;
+const ROUTE_SLICE_MS = 4;
 export const ROUTE_LIVE_UPDATE_INTERVAL_MS = 8_000;
 
 export function routeHydrationDelay(lastStartedAt: number, now: number): number {
@@ -141,6 +148,7 @@ export interface LiveMapFocus {
 }
 
 export interface LiveMapOptions {
+  initialView?: SavedView | null;
   appearance?: UiPreferences;
   onFocusChange?: (focus: LiveMapFocus | null) => void;
   onRouteRepresentationChange?: (representation: RouteRepresentation) => void;
@@ -181,6 +189,7 @@ export class LiveMap {
   #routeIDsByNode = new Map<string, Set<string>>();
   #nodeFeatureIDs = new Set<string>();
   #clusterFeatureIDs = new Set<string>();
+  #clustersHydrated = false;
   #heatFeatureIDs = new Set<string>();
   #heatScores = new Map<string, number>();
   #heatKindScores = new Map<string, Map<PacketKind, number>>();
@@ -249,6 +258,7 @@ export class LiveMap {
     this.#appearance = { ...DEFAULT_UI_PREFERENCES, ...options.appearance };
     const lowPower = window.matchMedia('(max-width: 620px), (pointer: coarse)').matches;
     this.container.dataset.renderState = 'loading';
+    this.container.dataset.snapshot = 'pending';
     this.container.dataset.routesVisible = 'true';
     this.container.dataset.heatmapVisible = 'true';
     this.container.dataset.clustersVisible = 'true';
@@ -268,9 +278,9 @@ export class LiveMap {
     this.map = new maplibregl.Map({
       container: this.container,
       style: cartoVectorStyle(undefined, this.#appearance.basemap),
-      center: DEFAULT_CENTER,
-      zoom: DEFAULT_ZOOM,
-      minZoom: 1,
+      center: options.initialView?.center ?? DEFAULT_CENTER,
+      zoom: options.initialView?.zoom ?? DEFAULT_ZOOM,
+      minZoom: WORLD_ZOOM,
       maxZoom: 18,
       attributionControl: false,
       pitchWithRotate: true,
@@ -296,13 +306,29 @@ export class LiveMap {
     const creditSize = new ResizeObserver(() => document.documentElement.style.setProperty('--map-credits-height', `${credits.offsetHeight}px`));
     creditSize.observe(credits);
     this.map.once('remove', () => creditSize.disconnect());
-    // Evented runs on listeners before once listeners. Keep initial indexing
-    // ahead of load consumers (Find), then unregister before graphics recovery.
-    const installInitialLayers = (): void => {
+    // Terminal classifies the basemap before overlays and needs one
+    // geographic frame first. Do not wait indefinitely on the provider:
+    // after a bounded grace period, render the network on its own.
+    const terminal = document.documentElement.hasAttribute('data-terminal');
+    let timer: number | undefined;
+    const cancel = () => {
+      window.clearTimeout(timer);
+      this.map.off('style.load', styleReady);
       this.map.off('load', installInitialLayers);
-      this.#installLayers();
     };
+    const installInitialLayers = (): void => {
+      cancel();
+      if (this.#destroyed || this.#layersReady) return;
+      this.#installLayers();
+      this.container.dispatchEvent(new Event('cartolite-layers-ready'));
+    };
+    const styleReady = (): void => {
+      if (!terminal) installInitialLayers();
+      else timer = window.setTimeout(installInitialLayers, 1500);
+    };
+    this.map.on('style.load', styleReady);
     this.map.on('load', installInitialLayers);
+    this.map.once('remove', cancel);
     this.map.on('movestart', () => { this.container.dataset.cameraMoving = 'true'; });
     this.map.on('sourcedata', (event) => {
       if (this.#buildingSourceID && event.sourceId === this.#buildingSourceID) {
@@ -364,7 +390,9 @@ export class LiveMap {
         routeIDs.push(route.id);
         routeFeatureIDs.add(route.id);
       }
-      for (const endpointID of this.#updateHeatIndex(routeIDs)) heatNodeIDs.add(endpointID);
+      if (this.#heatmapVisible) {
+        for (const endpointID of this.#updateHeatIndex(routeIDs)) heatNodeIDs.add(endpointID);
+      } else this.#heatDataDirty = true;
     }
     if (routeFeatureIDs.size > 0) {
       for (const routeID of routeFeatureIDs) this.#dirtyRouteIDs.add(routeID);
@@ -385,24 +413,33 @@ export class LiveMap {
   }
 
   #resetSources(state: Readonly<StateV2>): void {
+    this.container.dataset.snapshot = 'ready';
     const now = trafficNow();
     this.#nodesByID = new Map(state.nodes.map((node) => [node.id, node]));
     this.#routesByID = new Map(state.routes.map((route) => [route.id, route]));
     this.#rebuildRouteIndex();
     const nodes = this.#scopeNodeCollection(state.nodes, now);
     (this.map.getSource(NODE_SOURCE_ID) as GeoJSONSource).setData(nodes);
-    (this.map.getSource(NODE_CLUSTER_SOURCE_ID) as GeoJSONSource).setData(nodes);
     this.#nodeFeatureIDs = new Set(nodes.features.map((feature) => String(feature.id)));
-    this.#clusterFeatureIDs = new Set(nodes.features.map((feature) => String(feature.id)));
+    // A second full GeoJSON transfer and Supercluster index are only needed
+    // when the user enables clusters. A reset invalidates any hidden copy.
+    this.#clustersHydrated = false;
+    this.#clusterFeatureIDs.clear();
+    if (this.#clustersVisible) this.#populateClusters(nodes);
 
     this.#routeDataDirty = true;
     this.#rebuildAllRoutes = true;
     this.#dirtyRouteIDs.clear();
     this.#hydrateRouteSource(now);
+    if (this.#hillshadeVisible && !this.#terrainLayersReady) {
+      // Let the network sources claim the first render and worker tasks.
+      this.map.once('render', () => {
+        if (!this.#destroyed && this.#layersReady && this.#hillshadeVisible) this.#ensureTerrainLayers();
+      });
+    }
 
-    this.#rebuildHeatIndex(now);
     this.#heatDataDirty = true;
-    if (this.#heatmapVisible) this.#refreshHeatSource();
+    if (this.#heatmapVisible) this.#refreshHeatSource(now);
 
     this.#updateFocusData();
     if (this.#selectedNodeID) this.#applyFocusState(false);
@@ -417,7 +454,7 @@ export class LiveMap {
       features.set(id, node && validEndpoint(node) ? this.#scopeNodeFeature(node, now) : undefined);
     }
     const nodesChanged = this.#applyFeatureDiff(NODE_SOURCE_ID, this.#nodeFeatureIDs, features);
-    const clustersChanged = this.#applyFeatureDiff(NODE_CLUSTER_SOURCE_ID, this.#clusterFeatureIDs, features);
+    const clustersChanged = this.#clustersHydrated && this.#applyFeatureDiff(NODE_CLUSTER_SOURCE_ID, this.#clusterFeatureIDs, features);
     return nodesChanged || clustersChanged;
   }
 
@@ -586,7 +623,8 @@ export class LiveMap {
     return changed;
   }
 
-  #refreshHeatSource(): void {
+  #refreshHeatSource(now = trafficNow()): void {
+    this.#rebuildHeatIndex(now);
     const collection = heatCollection(this.#nodesByID, this.#heatScores, this.#heatKindScores);
     (this.map.getSource(ACTIVITY_HEAT_SOURCE_ID) as GeoJSONSource).setData(collection);
     this.#heatFeatureIDs = new Set(collection.features.map((feature) => String(feature.id)));
@@ -783,8 +821,9 @@ export class LiveMap {
     if (this.map.getLayer(HILLSHADE_LAYER_ID)) {
       this.map.setPaintProperty(HILLSHADE_LAYER_ID, 'hillshade-exaggeration', this.#hillshadeStrength());
       const light = this.#lightScene();
-      this.map.setPaintProperty(HILLSHADE_LAYER_ID, 'hillshade-shadow-color', light ? 'rgba(47, 64, 61, 0.55)' : 'rgba(2, 9, 18, 0.86)');
-      this.map.setPaintProperty(HILLSHADE_LAYER_ID, 'hillshade-highlight-color', light ? 'rgba(255, 255, 244, 0.6)' : 'rgba(177, 211, 175, 0.64)');
+      this.map.setPaintProperty(HILLSHADE_LAYER_ID, 'hillshade-accent-color', light ? 'rgba(47, 86, 75, 0.36)' : 'rgba(85, 80, 155, 0.44)');
+      this.map.setPaintProperty(HILLSHADE_LAYER_ID, 'hillshade-shadow-color', light ? 'rgba(47, 64, 61, 0.55)' : 'rgba(5, 5, 18, 0.86)');
+      this.map.setPaintProperty(HILLSHADE_LAYER_ID, 'hillshade-highlight-color', light ? 'rgba(255, 255, 244, 0.6)' : 'rgba(171, 180, 242, 0.54)');
     }
     if (this.#scopeSettings.enabled && (force || previous.basemap !== preferences.basemap)) this.#refreshScopeNodes();
     this.markRendering();
@@ -821,7 +860,6 @@ export class LiveMap {
 
   #scopeNodeCollection(nodes: readonly NodeV2[], now: number): FeatureCollection<Point> {
     if (!this.#scopeSettings.enabled) return nodeCollection(nodes, now);
-    if (!this.#scopeSettings.enabled) return nodeCollection(nodes, now);
     return { type: 'FeatureCollection', features: nodes.filter(validEndpoint).map(node => this.#scopeNodeFeature(node, now)).filter((feature): feature is Feature<Point> => feature !== undefined) };
   }
 
@@ -832,6 +870,7 @@ export class LiveMap {
     const epoch = ++this.#scopeEpoch;
     const nodes = this.#scopeNodeCollection([...this.#nodesByID.values()], trafficNow());
     this.#nodeFeatureIDs = new Set(nodes.features.map(feature => String(feature.id)));
+    this.#clustersHydrated = true;
     this.#clusterFeatureIDs = new Set(this.#nodeFeatureIDs);
     // Keep fixed cluster slots; apply the matching palette after the worker has
     // received both sources, avoiding old counts rendered with new slot colors.
@@ -851,7 +890,7 @@ export class LiveMap {
     const before = style.layers[last + 1]?.id;
     const source = style.sources[NODE_CLUSTER_SOURCE_ID] as GeoJSONSourceSpecification;
     // MapLibre has no public setter for clusterProperties. Recreate only this
-    // source and its four layers on an explicit toggle, leaving every other
+    // source and its layers on an explicit toggle, leaving every other
     // source, the feed, selection and camera in place. Disabled startup keeps
     // the original clustering path with no custom expression compilation.
     for (const layer of layers) this.map.removeLayer(layer.id);
@@ -903,6 +942,8 @@ export class LiveMap {
   shouldFollow(packet: PacketView): boolean {
     return packetMatchesFollow(packet, this.#selectedNodeID);
   }
+
+  get nodesReady(): boolean { return this.#layersReady && this.#lastState !== undefined; }
 
   findNodes(query: string, limit = 8): NodeSearchResult[] {
     return searchNodes(this.#nodesByID.values(), query, limit);
@@ -959,9 +1000,18 @@ export class LiveMap {
     } else if (!visible) {
       source.setData(EMPTY_POINTS);
       this.#heatFeatureIDs.clear();
+      this.#heatScores.clear();
+      this.#heatKindScores.clear();
+      this.#routeHeat.clear();
       this.#heatDataDirty = true;
     }
     this.markRendering();
+  }
+
+  #populateClusters(nodes: FeatureCollection<Point>): void {
+    (this.map.getSource(NODE_CLUSTER_SOURCE_ID) as GeoJSONSource).setData(nodes);
+    this.#clusterFeatureIDs = new Set(this.#nodeFeatureIDs);
+    this.#clustersHydrated = true;
   }
 
   setClustersVisible(visible: boolean): void {
@@ -969,6 +1019,9 @@ export class LiveMap {
     this.container.dataset.clustersVisible = String(visible);
     if (!visible) this.#setHighlightedCluster(null);
     if (!this.#layersReady) return;
+    if (visible && !this.#clustersHydrated && this.#lastState) {
+      this.#populateClusters(this.#scopeNodeCollection([...this.#nodesByID.values()], trafficNow()));
+    }
     if (applyClusterVisibility(this.map, visible)) this.markRendering();
   }
 
@@ -1034,7 +1087,7 @@ export class LiveMap {
 
   #hillshadeStrength(): ExpressionSpecification {
     const strength = this.#appearance.relief;
-    return ['interpolate', ['linear'], ['zoom'], 3, strength * 0.8, 10, strength * 0.85, 14, strength * 0.42, 18, strength * 0.28];
+    return ['interpolate', ['linear'], ['zoom'], 2, strength * .55, 6, strength * .88, 10, strength * .78, 14, strength * .36, 18, strength * .2];
   }
 
   setRouteWindow(window: RouteWindow): void {
@@ -1086,17 +1139,18 @@ export class LiveMap {
       if (this.map.getSource(source)) continue;
       this.map.addSource(source, {
         type: 'raster-dem',
-        url: TERRAIN_TILEJSON_URL,
-        tileSize: 512,
+        tiles: [TERRAIN_TILES],
+        tileSize: 256,
         // Terrain must not overzoom the lower-resolution vector/GeoJSON
         // overlays. Hillshade can independently use the provider's finer data.
         maxzoom: source === TERRAIN_SOURCE_ID ? 12 : 14,
         encoding: 'terrarium',
-        attribution: 'Terrain &copy; <a href="https://mapterhorn.com/attribution">Mapterhorn</a>'
+        attribution: TERRAIN_CREDIT
       });
     }
     if (!this.map.getLayer(HILLSHADE_LAYER_ID)) {
-      const before = this.map.getLayer('basemap-country-boundary') ? 'basemap-country-boundary' : undefined;
+      // Draw water over relief to keep bathymetry from washing out coastal links.
+      const before = this.map.getLayer('basemap-water') ? 'basemap-water' : undefined;
       this.map.addLayer({
         id: HILLSHADE_LAYER_ID,
         type: 'hillshade',
@@ -1108,9 +1162,9 @@ export class LiveMap {
           'hillshade-illumination-direction': [270, 315, 0, 45],
           'hillshade-illumination-altitude': [35, 35, 35, 35],
           'hillshade-exaggeration': this.#hillshadeStrength(),
-          'hillshade-shadow-color': !this.#lightScene() ? 'rgba(2, 9, 18, 0.86)' : 'rgba(47, 64, 61, 0.55)',
-          'hillshade-highlight-color': !this.#lightScene() ? 'rgba(177, 211, 175, 0.64)' : 'rgba(255, 255, 244, 0.6)',
-          'hillshade-accent-color': 'rgba(47, 86, 75, 0.54)'
+          'hillshade-shadow-color': !this.#lightScene() ? 'rgba(5, 5, 18, 0.86)' : 'rgba(47, 64, 61, 0.55)',
+          'hillshade-highlight-color': !this.#lightScene() ? 'rgba(171, 180, 242, 0.54)' : 'rgba(255, 255, 244, 0.6)',
+          'hillshade-accent-color': this.#lightScene() ? 'rgba(47, 86, 75, 0.36)' : 'rgba(85, 80, 155, 0.44)'
         }
       }, before);
     }
@@ -1221,7 +1275,7 @@ export class LiveMap {
   }
 
   #installLayers(): void {
-    if (this.#hillshadeVisible || this.#terrain3D) this.#ensureTerrainLayers();
+    if (this.#terrain3D) this.#ensureTerrainLayers();
     this.map.addSource(ACTIVITY_HEAT_SOURCE_ID, { type: 'geojson', data: EMPTY_POINTS, maxzoom: 14 });
     PACKET_KINDS.forEach((kind, index) => this.map.addLayer({
       id: HEATMAP_LAYER_IDS[index]!,
@@ -1323,6 +1377,23 @@ export class LiveMap {
       maxzoom: 14
     });
     this.map.addSource(NODE_SOURCE_ID, { type: 'geojson', data: EMPTY_POINTS, maxzoom: 16 });
+    // Supercluster also returns isolated features with no point_count.
+    // They need their own low-zoom marks and touch targets until detail takes over.
+    this.map.addLayer({
+      id: SINGLE_STATION, type: 'circle', source: NODE_CLUSTER_SOURCE_ID,
+      maxzoom: DETAIL_ZOOM - .15, filter: NODE_BASE_FILTER,
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 2.7, 6, 4.2, DETAIL_ZOOM, 5],
+        'circle-color': ['get', 'color'], 'circle-opacity': nodeOpacity(false, []),
+        'circle-stroke-color': ['case', ['get', 'observer'], '#f5cf76', '#d2e0ef'],
+        'circle-stroke-width': 1.15,
+      },
+    });
+    this.map.addLayer({
+      id: SINGLE_HIT, type: 'circle', source: NODE_CLUSTER_SOURCE_ID,
+      maxzoom: DETAIL_ZOOM - .15, filter: NODE_BASE_FILTER,
+      paint: { 'circle-radius': 14, 'circle-color': '#ffffff', 'circle-opacity': .001 },
+    });
     this.map.addLayer({
       id: 'clusters-glow',
       type: 'circle',
@@ -1330,8 +1401,8 @@ export class LiveMap {
       maxzoom: DETAIL_ZOOM,
       filter: ['has', 'point_count'],
       paint: {
-        'circle-color': '#32c8bb',
-        'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 13, 20, 18, 100, 23, 500, 28],
+        'circle-color': '#728fff',
+        'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 15, 20, 19, 100, 24, 500, 30],
         'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3, 0.1, 5.5, 0.18, DETAIL_ZOOM, 0.04],
         'circle-blur': 0.64
       }
@@ -1343,10 +1414,10 @@ export class LiveMap {
       maxzoom: DETAIL_ZOOM,
       filter: ['has', 'point_count'],
       paint: {
-        'circle-color': '#08272c',
-        'circle-stroke-color': '#48d5c7',
-        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3, 0.8, DETAIL_ZOOM, 1.35],
-        'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 8, 20, 11, 100, 14.5, 500, 18],
+        'circle-color': ['step', ['get', 'point_count'], '#292f58', 12, '#363e77', 50, '#464b94', 200, '#564a9c'],
+        'circle-stroke-color': '#92aaff',
+        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3, 1.25, DETAIL_ZOOM, 1.65],
+        'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 10, 20, 13, 100, 16, 500, 20],
         'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3, 0.84, 6.2, 0.98, DETAIL_ZOOM, 0.5]
       }
     });
@@ -1374,7 +1445,8 @@ export class LiveMap {
       layout: {
         'text-field': ['get', 'point_count_abbreviated'],
         'text-font': basemapFontStack(),
-        'text-size': ['interpolate', ['linear'], ['zoom'], 3, 8.5, DETAIL_ZOOM, 10.5]
+        'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, DETAIL_ZOOM, 12.5],
+        'text-allow-overlap': true, 'text-ignore-placement': true
       },
       paint: {
         'text-color': '#e5fffc',
@@ -1448,7 +1520,7 @@ export class LiveMap {
         'circle-sort-key': ['-', 100, ['get', 'labelPriority']]
       },
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], DETAIL_ZOOM, 3.6, 9, 4.6, 12, 6.4, 16, 7.6],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], DETAIL_ZOOM, 4.1, 9, 5.1, 10, 7.65, 13, 10.1, 17, 12],
         'circle-color': ['get', 'color'],
         'circle-stroke-color': ['case', ['get', 'observer'], '#f5cf76', '#bce9e5'],
         'circle-stroke-width': ['case', ['get', 'observer'], 1.6, 0.9],
@@ -1470,6 +1542,21 @@ export class LiveMap {
         'circle-opacity': nodeCoreOpacity(false, [])
       }
     });
+    if (!document.documentElement.hasAttribute('data-terminal')) {
+      installStationIcons(this.map);
+      this.map.addLayer({
+        id: STATION_ICONS, type: 'symbol', source: NODE_SOURCE_ID, minzoom: 10,
+        filter: NODE_BASE_FILTER,
+        layout: {
+          'icon-image': ['concat', 'station-', ['get', 'role']],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .51, 13, .69, 17, .84],
+          'icon-allow-overlap': true, 'icon-ignore-placement': true,
+          'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
+          'symbol-sort-key': ['-', 100, ['get', 'labelPriority']],
+        },
+        paint: { 'icon-opacity': nodeOpacity(false, []) },
+      });
+    }
     this.map.addLayer({
       id: NODE_LABEL_LAYER_ID,
       type: 'symbol',
@@ -1481,7 +1568,7 @@ export class LiveMap {
         'text-font': basemapFontStack(),
         'text-size': ['interpolate', ['linear'], ['zoom'], DETAIL_ZOOM, 8.6, 9, 9.8, 12, 11.2, 16, 12.4],
         'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
-        'text-radial-offset': 0.82,
+        'text-radial-offset': 1.08,
         'text-justify': 'auto',
         'text-padding': 3,
         'text-max-width': 12,
@@ -1518,6 +1605,10 @@ export class LiveMap {
     this.#applyFocusState();
     applyClusterVisibility(this.map, this.#clustersVisible);
 
+    this.map.on('mousemove', SINGLE_HIT, event => this.#showNodeTooltip(event));
+    this.map.on('mouseleave', SINGLE_HIT, () => {
+      if (this.#tooltip.dataset.kind === 'node') this.#hideTooltip();
+    });
     this.map.on('mousemove', NODE_HIT_LAYER_ID, (event) => this.#showNodeTooltip(event));
     this.map.on('mouseleave', NODE_HIT_LAYER_ID, () => {
       // Touch browsers can synthesize this after a route tap. Do not let a
@@ -1545,7 +1636,7 @@ export class LiveMap {
       this.#clearRouteInspection();
       if (this.#clusterFlashTimer === undefined) this.#setHighlightedCluster(null);
     });
-    for (const layer of [NODE_HIT_LAYER_ID, 'clusters']) {
+    for (const layer of [NODE_HIT_LAYER_ID, SINGLE_HIT, 'clusters']) {
       this.map.on('mouseenter', layer, () => { this.map.getCanvas().style.cursor = 'pointer'; });
       this.map.on('mouseleave', layer, () => { this.map.getCanvas().style.cursor = ''; });
     }
@@ -1574,7 +1665,8 @@ export class LiveMap {
     for (const sourceID of sourceIDs ?? []) this.renderingSources.add(sourceID);
     // One readiness loop survives new packets; a busy feed must not keep
     // cancelling the two-frame settle check or queue duplicate frame callbacks.
-    if (this.renderingScheduled) return;
+    // The first reset schedules the check. No idle RAF loop while offline.
+    if (this.renderingScheduled || this.container.dataset.snapshot === 'pending') return;
     this.renderingScheduled = true;
     const epoch = ++this.renderEpoch;
     let settledFrames = 0;
@@ -1585,8 +1677,7 @@ export class LiveMap {
       const sourcesSettled = [...this.renderingSources].every((sourceID) => (
         Boolean(this.map.getSource(sourceID)) && this.map.isSourceLoaded(sourceID)
       ));
-      const awaitingVisibleRoutes = this.routesVisible
-        && (!this.#lastState || this.container.dataset.exactRoutesReady !== 'true');
+      const awaitingVisibleRoutes = this.routesVisible && this.container.dataset.exactRoutesReady !== 'true';
       if (awaitingVisibleRoutes || (this.routesVisible && this.#routeHydrating) || !sourcesSettled) {
         settledFrames = 0;
         window.requestAnimationFrame(settle);
@@ -1625,7 +1716,7 @@ export class LiveMap {
   }
 
   #handleMapClick(event: MapMouseEvent): void {
-    if (this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID] }).length > 0) {
+    if (this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID, SINGLE_HIT] }).length > 0) {
       this.#selectNode(event);
       return;
     }
@@ -1639,7 +1730,7 @@ export class LiveMap {
   }
 
   #selectNode(event: MapMouseEvent): void {
-    const feature = this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID] })[0];
+    const feature = this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID, SINGLE_HIT] })[0];
     if (!feature) return;
     const nodeID = String(feature.properties?.id ?? feature.id ?? '');
     if (!nodeID) return;
@@ -1704,7 +1795,7 @@ export class LiveMap {
   }
 
   #showNodeTooltip(event: MapMouseEvent): void {
-    const feature = this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID] })[0];
+    const feature = this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID, SINGLE_HIT] })[0];
     if (!feature) return;
     const properties = feature.properties ?? {};
     const role = String(properties.role ?? 'unknown').replace('_', ' ');
@@ -1719,7 +1810,7 @@ export class LiveMap {
 
   #showRouteTooltip(event: MapMouseEvent, pin = false): boolean {
     if (!this.routesVisible || !this.#selectedNodeID) return false;
-    if (this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID] }).length > 0) return false;
+    if (this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID, SINGLE_HIT] }).length > 0) return false;
     const feature = this.map.queryRenderedFeatures(event.point, { layers: [ROUTE_HIT_LAYER_ID] })
       .find((candidate) => this.#isSelectedRouteInspectable(String(candidate.properties?.id ?? candidate.id ?? '')));
     const terrainRouteID = this.#historicalRouteLayer.pick(event.point, (id) => this.#isSelectedRouteInspectable(id));
@@ -2013,6 +2104,7 @@ export class LiveMap {
         return;
       }
       this.#layersReady=true;
+      if (this.map.getLayer(STATION_ICONS)) installStationIcons(this.map);
       if (this.map.getLayer(ROUTE_WEBGL_LAYER_ID)) this.map.removeLayer(ROUTE_WEBGL_LAYER_ID);
       const layer = new HistoricalRouteLayer();
       layer.setOpacity(this.#appearance.routeOpacity);
@@ -2137,7 +2229,7 @@ export function applyClusterVisibility(map: ClusterVisibilityMap, visible: boole
     map.setLayoutProperty(layerID, 'visibility', clusterVisibility);
     changed = true;
   }
-  const minimumNodeZoom = visible ? DETAIL_ZOOM - 0.15 : 3;
+  const minimumNodeZoom = visible ? DETAIL_ZOOM - 0.15 : WORLD_ZOOM;
   for (const layerID of UNCLUSTERED_NODE_LAYER_IDS) {
     if (!map.getLayer(layerID)) continue;
     map.setLayerZoomRange(layerID, minimumNodeZoom, 24);
@@ -2165,6 +2257,12 @@ export function applyNodeFocus(
   if (map.getLayer(NODE_LAYER_ID)) {
     map.setPaintProperty(NODE_LAYER_ID, 'circle-opacity', nodeOpacity(selectedNodeID !== null, focusIDs));
     applied = true;
+  }
+  if (map.getLayer(SINGLE_STATION)) {
+    map.setPaintProperty(SINGLE_STATION, 'circle-opacity', nodeOpacity(selectedNodeID !== null, focusIDs));
+  }
+  if (map.getLayer(STATION_ICONS)) {
+    map.setPaintProperty(STATION_ICONS, 'icon-opacity', nodeOpacity(selectedNodeID !== null, focusIDs));
   }
   if (map.getLayer(NODE_CORE_LAYER_ID)) {
     map.setPaintProperty(NODE_CORE_LAYER_ID, 'circle-opacity', nodeCoreOpacity(selectedNodeID !== null, focusIDs));
@@ -2655,11 +2753,11 @@ async function buildRouteSourceCollections(
 ): Promise<RouteSourceCollections | undefined> {
   const exact: Feature<LineString>[] = [];
   let maxSliceMS = 0;
-
+  let sliceStarted = performance.now();
+  // Check the budget in small blocks. Cheap routes can share one task, even
+  // on slow displays. Never make the first block wait for a repaint.
   for (let offset = 0; offset < routes.length; offset += ROUTE_SOURCE_BUILD_BATCH) {
-    await nextAnimationFrame();
     if (!active()) return undefined;
-    const sliceStarted = performance.now();
     const end = Math.min(routes.length, offset + ROUTE_SOURCE_BUILD_BATCH);
     for (let index = offset; index < end; index += 1) {
       const route = routes[index];
@@ -2669,7 +2767,12 @@ async function buildRouteSourceCollections(
       if (!feature) continue;
       exact.push(feature);
     }
-    maxSliceMS = Math.max(maxSliceMS, performance.now() - sliceStarted);
+    const elapsed = performance.now() - sliceStarted;
+    maxSliceMS = Math.max(maxSliceMS, elapsed);
+    if (elapsed >= ROUTE_SLICE_MS && end < routes.length) {
+      await yieldRouteWork();
+      sliceStarted = performance.now();
+    }
   }
 
   if (!active()) return undefined;
@@ -2679,8 +2782,9 @@ async function buildRouteSourceCollections(
   };
 }
 
-function nextAnimationFrame(): Promise<void> {
-  return new Promise((resolve) => window.requestAnimationFrame(() => resolve()));
+function yieldRouteWork(): Promise<void> {
+  const { scheduler } = window as Window & { scheduler?: { yield?: () => Promise<void> } };
+  return scheduler?.yield?.() ?? new Promise<void>(resolve => window.setTimeout(resolve, 0));
 }
 
 function routeTrunkFeatures(

@@ -4,6 +4,7 @@ export function wireNodeSearch(options: {
   input: HTMLInputElement;
   results: HTMLElement;
   metrics: HTMLElement;
+  ready?: () => boolean;
   search: (query: string) => NodeSearchResult[];
   select: (nodeID: string) => void;
   dismiss: () => void;
@@ -26,11 +27,12 @@ export function wireNodeSearch(options: {
   const render = (): void => {
     const started = performance.now();
     const hasQuery = Boolean(input.value.trim());
-    const matches = hasQuery ? options.search(input.value) : [];
+    const waiting = options.ready?.() === false;
+    const matches = hasQuery && !waiting ? options.search(input.value) : [];
     if (hint.hidden !== hasQuery) hint.hidden = hasQuery;
     if (input.getAttribute('aria-expanded') !== String(matches.length > 0)) input.setAttribute('aria-expanded', String(matches.length > 0));
     const rows = matches.map(({ node }) => [node.id, node.label, `${roleLabel(node.role)} · ${relativeTime(node.lastSeen)}`]);
-    const signature = JSON.stringify([input.value, rows]);
+    const signature = JSON.stringify([input.value, waiting, rows]);
     if (signature === previousResults) {
       const active = results.querySelector<HTMLElement>('[aria-selected="true"]');
       if (active) input.setAttribute('aria-activedescendant', active.id);
@@ -45,7 +47,7 @@ export function wireNodeSearch(options: {
     results.replaceChildren();
     if (input.value.trim() && matches.length === 0) {
       const empty = document.createElement('p');
-      empty.textContent = 'No matching public labels. Try a shorter name.';
+      empty.textContent = waiting ? 'Loading nodes…' : 'No matching public labels. Try a shorter name.';
       results.append(empty);
     }
     for (const [index, { node }] of matches.entries()) {

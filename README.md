@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
 
-[What changed in 0.14.1](docs/releases/0.14.1.md) · Press **/** to find a node. Use the view menu to explore the other live scenes.
+[What changed in 0.14.2](docs/releases/0.14.2.md) · Press **/** to find a node. Use the view menu to explore the other live scenes.
 
 # CartoLite Server
 
@@ -91,7 +91,7 @@ Leave it empty for Map and Netgraph only. This also applies to upgrades: set the
 
 The default subscription is `meshcore/#`, using standard `meshcore/<region>/<publisher>/packets` and `.../status` topics. Use `MQTT_TOPIC` to narrow the feed or an exact comma-separated `REGION_ALLOWLIST` when sharing a broker. An empty allowlist accepts valid regions worldwide. Credentials remain server-only.
 
-**OpenFreeMap** supplies the default vector map and buildings, with **Mapterhorn** terrain. No account or key is needed. Optional CARTO configuration uses an operator-supplied browser key at startup; it is not compiled into the image. See [provider configuration](docs/deployment.md#optional-carto-provider).
+**OpenFreeMap** supplies the default vector map and buildings, with **Mapzen** terrain. No account or key is needed. Optional CARTO configuration uses an operator-supplied browser key at startup; it is not compiled into the image. See [provider configuration](docs/deployment.md#optional-carto-provider).
 
 The container runs as a non-root user with a read-only filesystem, dropped capabilities, a persistent checkpoint volume and bounded logs/resources. Do not remove those settings when adapting Compose. See [architecture](docs/architecture.md) for retention and sizing context.
 

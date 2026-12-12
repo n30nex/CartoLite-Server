@@ -219,7 +219,7 @@ describe('optional map layers', () => {
 
     expect(applyClusterVisibility(map, false)).toBe(true);
     expect(setLayoutProperty.mock.calls).toEqual(CLUSTER_LAYER_IDS.map((id) => [id, 'visibility', 'none']));
-    expect(setLayerZoomRange.mock.calls).toEqual(nodeLayerIDs.map((id) => [id, 3, 24]));
+    expect(setLayerZoomRange.mock.calls).toEqual(nodeLayerIDs.map((id) => [id, 1, 24]));
 
     setLayoutProperty.mockClear();
     setLayerZoomRange.mockClear();
@@ -761,7 +761,10 @@ describe('render readiness under continuous traffic', () => {
       map: { getSource: () => ({}), isSourceLoaded: () => sourceLoaded },
     });
     try {
+      view.container.dataset.snapshot = 'pending';
       view.markRendering(['regions']);
+      expect(frames).toHaveLength(0);
+      view.container.dataset.snapshot = 'ready';
       for (let index = 0; index < 20; index++) view.markRendering();
       expect(frames).toHaveLength(1);
       frames.shift()!(0);
