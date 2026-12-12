@@ -1,3 +1,4 @@
+import { requestState, takeInitialRequest } from './initialState';
 import { syncTrafficClock } from './clock';
 import { assertStateV2, sequenceAction, validNode, validPacket, validStatus } from './state';
 import type {
@@ -9,32 +10,22 @@ import type {
   StatusEventV2
 } from './types';
 
+function validatedState({ body, date, received, requested }: Awaited<ReturnType<typeof requestState>>): StateV2 {
+  assertStateV2(body);
+  syncTrafficClock(date, received, requested);
+  return body;
+}
+
 export async function fetchState(signal?: AbortSignal): Promise<StateV2> {
-  const requested = performance.now();
-  const controller = new AbortController();
-  const cancel = (): void => controller.abort(signal?.reason);
-  if (signal?.aborted) cancel();
-  else signal?.addEventListener('abort', cancel, { once: true });
-  const timeout = window.setTimeout(() => controller.abort(new Error('Live data request timed out')), 15_000);
-  try {
-    const response = await fetch('/api/state', {
-      cache: 'no-store',
-      priority: 'high',
-      credentials: 'same-origin',
-      headers: { Accept: 'application/json' },
-      signal: controller.signal
-    });
-    if (!response.ok) throw new Error(`state request failed (${response.status})`);
-    const received = performance.now();
-    const body: unknown = await response.json();
-    assertStateV2(body);
-    if (controller.signal.aborted) throw controller.signal.reason;
-    syncTrafficClock(response.headers.get('Date'), received, requested);
-    return body;
-  } finally {
-    window.clearTimeout(timeout);
-    signal?.removeEventListener('abort', cancel);
-  }
+  const response = await requestState(signal);
+  if (signal?.aborted) throw signal.reason;
+  return validatedState(response);
+}
+
+export async function takeInitialState(): Promise<StateV2> {
+  const snapshot = validatedState(await takeInitialRequest());
+  performance.mark('cartolite:state');
+  return snapshot;
 }
 
 export interface LiveFeedHandlers {

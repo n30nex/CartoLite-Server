@@ -37,7 +37,7 @@ test.describe('@first-paint', () => {
     });
     try {
       await page.goto('/', { waitUntil: 'commit' });
-      await expect.poll(() => scriptWaiting && snapshots === 1).toBe(true);
+      await expect.poll(() => ({ scriptWaiting, snapshots })).toEqual({ scriptWaiting: true, snapshots: 1 });
       scripts.release();
       await expect.poll(() => providerWaiting).toBe(true);
       await expect.poll(() => page.evaluate(() => ['nodes-rendered','routes-drawn'].every(

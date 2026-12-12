@@ -8,7 +8,8 @@ const manifest = JSON.parse(await readFile('dist/.vite/manifest.json','utf8'));
 // after bundling so a deferred renderer cannot serialize the state download.
 const snapshot = manifest['src/initialState.ts'];
 if (!snapshot?.isEntry || !/^assets\/[\w.-]+\.js$/.test(snapshot.file)) throw new Error('Missing state entry');
-const early = '<script type="module" async fetchpriority="high" src="/' + snapshot.file + '"></script>';
+if (snapshot.imports?.length) throw new Error('Snapshot entry must have no dependencies');
+const early = '<script type="module" async fetchpriority="high" data-request-mesh src="/' + snapshot.file + '"></script>';
 function prime(document) {
   return document.replace(/<meta charset="UTF-8"\s*\/?>/i, '$&\n    ' + early);
 }
