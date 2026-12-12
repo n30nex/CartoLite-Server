@@ -28,6 +28,18 @@ describe('sequenceAction', () => {
 });
 
 describe('LiveStore', () => {
+  it('inspects pending links and drops their indexes on snapshot replacement', () => {
+    const store = new LiveStore(initial);
+    store.applyPacket({ seq: 8, id: 'packet', at: 20, mode: 'route', payloadType: 'Trace',
+      segments: [{ routeId: 'link', fromId: 'a', toId: 'b' }] });
+    expect(store.adjacentRoutes('b').map(route => route.id)).toEqual(['link']);
+    expect(store.get('a')?.label).toBe('A');
+    store.replace({ ...initial, nodes: [], routes: [] });
+    expect(store.adjacentRoutes('b')).toEqual([]);
+    expect(store.get('a')).toBeUndefined();
+    store.destroy();
+  });
+
   it('does not partially change history or queue dangling routes for an unresolved packet', () => {
     vi.useFakeTimers();
     const original = existingRoute();

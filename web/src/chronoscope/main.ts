@@ -69,23 +69,25 @@ function applySettings() {
 function sync() {
   if(!renderer)return;
   const records=renderer.inspectionRecords(),frozen=renderer.frozen;
-  const hint=required('chrono-hint');hint.textContent=(settings.mode==='sculpture'&&stage.dataset.cameraMode!=='canvas'?'Drag to orbit':'Drag to pan')+(coarsePointer.matches?' · Pinch to zoom':' · Scroll to zoom');
+  const hint=required('chrono-hint');const hintText=(settings.mode==='sculpture'&&stage.dataset.cameraMode!=='canvas'?'Drag to orbit':'Drag to pan')+(coarsePointer.matches?' · Pinch to zoom':' · Scroll to zoom');
+  if (hint.textContent !== hintText) hint.textContent = hintText;
   if(freeze.getAttribute('aria-pressed')!==String(frozen)){freeze.setAttribute('aria-pressed',String(frozen));freeze.textContent=frozen?'Unfreeze view':'Freeze view';}
   const shortcut=required('chrono-pause-button');if(shortcut.getAttribute('aria-pressed')!==String(frozen)){shortcut.setAttribute('aria-pressed',String(frozen));shortcut.setAttribute('aria-label',frozen?'Resume live sculpture':'Freeze sculpture');shortcut.querySelector('.pause-symbol')!.textContent=frozen?'▶':'Ⅱ';shortcut.querySelector('span:last-child')!.textContent=frozen?'Resume':'Freeze';}
   sonifier?.setPaused(document.hidden||frozen);
   required('regions-button').toggleAttribute('data-filtered',settings.regions!==null);
   const missing=settings.regions?.length&&!renderer.regions.some(area=>settings.regions!.includes(area.code));
   const time=settings.mode==='slice'?`around ${renderer.sliceSeconds}s ago (±2s)`:settings.mode==='sculpture'&&renderer.timeline.retainSculpture?`${settings.seconds}s fall · ${'settledCount' in renderer?renderer.settledCount:0} settled`:`${settings.seconds}s window`;
-  const timeLabel=document.getElementById('chrono-window-label');if(timeLabel)timeLabel.textContent=settings.mode==='sculpture'&&renderer.timeline.retainSculpture?'Fall time for new packets':'Recent time window';
+  const timeLabel=document.getElementById('chrono-window-label');const timeText=settings.mode==='sculpture'&&renderer.timeline.retainSculpture?'Fall time for new packets':'Recent time window';
+  if (timeLabel && timeLabel.textContent !== timeText) timeLabel.textContent = timeText;
   if(settings.mode==='slice'){slice.value=String(renderer.sliceSeconds);required<HTMLOutputElement>('slice-output').value=`${renderer.sliceSeconds===0?'Now':`${renderer.sliceSeconds}s ago`} · ±2s`;}
   const copy=(stage.dataset.graphicsReady==='false'?'Restoring graphics · ':frozen?'Frozen · ':!connected?'Reconnecting · ':'')+(settings.regions?.length?String(settings.regions.length)+(settings.regions.length===1?' region · ':' regions · '):'')+(settings.regions?.length===0?'No regions selected':missing?'Selected regions unavailable · choose All regions':records.length?`${records.length.toLocaleString()} observed ${records.length===1?'event':'events'} · ${time}${renderer.timeline.trimmed?' · oldest observations capped':''}` :settings.mode==='slice'?`No observed events ${time}`:(frozen?'No events in this frozen window':'Waiting for activity'));
   if(caption.textContent!==copy){caption.textContent=copy;caption.title=copy;}
   const heading=caption.previousElementSibling,headingText='CHRONOSCOPE · '+settings.mode.toUpperCase()+(stage.dataset.cameraMode==='canvas'?' · 2D FALLBACK':'');if(heading&&heading.textContent!==headingText)heading.textContent=headingText;
-  if(!required('time-panel').hidden)updateRecent();
+  if(!required('time-panel').hidden)updateRecent(records);
 }
-function updateRecent() {
+function updateRecent(visible?: readonly Observation[]) {
   if(!renderer)return;
-  const records=[...renderer.inspectionRecords()].slice(-8).reverse(),signature=settings.mode+':'+renderer.sliceSeconds+':'+String(renderer.frozen)+':'+records.map(r=>r.packet.seq).join(',');
+  const records=(visible ?? renderer.inspectionRecords()).slice(-8).reverse(),signature=settings.mode+':'+renderer.sliceSeconds+':'+String(renderer.frozen)+':'+records.map(r=>r.packet.seq).join(',');
   if(signature===recentSignature)return;recentSignature=signature;
   const host=required('recent-events');host.replaceChildren();
   if(!records.length){const p=document.createElement('p');p.textContent=settings.mode==='slice'?'No events in this slice.':renderer.frozen?'No events in this frozen window.':'Waiting for activity.';host.append(p);}
@@ -159,7 +161,20 @@ async function start() {
         scene.setAssignments(assignments);scene.render(liveStore.snapshot,{reset:true});renderRegions();
       }}catch{/* Keep coordinate-derived fallback until the next update. */}finally{resolving=false;}
     };
-    liveStore.subscribe((state,changes)=>{scene.render(state,changes);renderRegions();refreshSearch();updateStatus();if(selected&&(changes?.reset||changes?.nodes?.some(n=>n.id===selected)||changes?.routes?.some(r=>r.fromId===selected||r.toId===selected)))if(!renderNodeDetails(selected))selectNode(null);});
+    let previousRegions: typeof scene.regions | undefined;
+    liveStore.subscribe((state, changes) => {
+      scene.render(state, changes);
+      if (changes && scene.regions !== previousRegions) {
+        previousRegions = scene.regions;
+        renderRegions();
+      }
+      if ((changes?.reset || changes?.nodes?.length) && !required('find-panel').hidden) refreshSearch();
+      if (!changes || changes.reset) updateStatus();
+      if (selected && (changes?.reset || changes?.nodes?.some(n => n.id === selected)
+        || changes?.routes?.some(r => r.fromId === selected || r.toId === selected))) {
+        if (!renderNodeDetails(selected)) selectNode(null);
+      }
+    });
     applySettings();
     refreshSearch=wireNodeSearch({input:required<HTMLInputElement>('node-search'),results:required('node-search-results'),metrics:stage,search:q=>searchNodes(scene.nodes.values(),q),select:id=>{selectNode(id);closePanels();inspector.querySelector<HTMLButtonElement>('button')?.focus();},dismiss:()=>{closePanels();required('find-button').focus();}});
     const following=mountGraphFollow({holdView(){},selectedNode:()=>selected,captureFollowArea(){const ids=new Set([...scene.nodes.values()].filter(n=>{const p=scene.projectEndpoint(n);return p.x>=0&&p.y>=0&&p.x<=stage.clientWidth&&p.y<=stage.clientHeight;}).map(n=>n.id));return id=>ids.has(id);},nodeInRegions:id=>scene.nodeInRegions(id),projectEndpoint:endpoint=>scene.projectEndpoint(endpoint),followPacket:packet=>{if(!scene.frozen)scene.focusNode(packet.mode==='observer'?packet.observer.id:packet.segments[0]!.from.id);}},id=>selectNode(id),stage);director=following;
@@ -168,7 +183,9 @@ async function start() {
       onNode(event){const previous=scene.nodes.get(event.node.id);liveStore.upsertNode(event.node,event.seq);if(!previous||previous.lat!==event.node.lat||previous.lng!==event.node.lng){areasDirty=true;void refreshAreas();}},
       onPacket(event,replayed){const packet=liveStore.applyPacket(event);if(!packet||replayed||document.hidden)return;scene.addPacket(packet);if(!scene.frozen){sound.play(packet);following.offer(packet);}sync();},
       onStatus:event=>liveStore.updateStatus(event.status,event.seq),
-      async recover(){const snapshot=await fetchState();if(disposed)return snapshot;if(snapshot.bootId!==liveStore.snapshot.bootId)scene.clear();try{scene.setAssignments(await areas.resolve(snapshot.nodes));}catch{/* Keep public coordinate fallback. */}if(!disposed)liveStore.replace(snapshot);return snapshot;},
+      async recover(signal){const snapshot=await fetchState(signal);
+        if (signal.aborted || disposed) return snapshot;
+        if(snapshot.bootId!==liveStore.snapshot.bootId)scene.clear();try{const resolved=await areas.resolve(snapshot.nodes);if(!disposed&&!signal.aborted)scene.setAssignments(resolved);}catch{/* Keep public coordinate fallback. */}if(!disposed&&!signal.aborted)liveStore.replace(snapshot);return snapshot;},
       onError(){connected=false;updateStatus();},
     });feed=liveFeed;liveFeed.start();
     if(requestedNode())selectNode(requestedNode());

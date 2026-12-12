@@ -61,3 +61,19 @@
 :where(#app, #netgraph-app, #chronoscope-app, #firehose-app, #pachinko-app) .neighbor-row span { color: var(--muted); font-size: 9px; text-transform: capitalize; }
 :where(#app, #netgraph-app, #chronoscope-app, #firehose-app, #pachinko-app) .neighbor-row:hover, :where(#app, #netgraph-app, #chronoscope-app, #firehose-app, #pachinko-app) .neighbor-row:focus-visible { background: var(--selected); }
 :where(#app, #netgraph-app, #chronoscope-app, #firehose-app, #pachinko-app) .fatal { border-color: var(--danger); }
+
+/* The field keeps keyboard focus while the active result moves. */
+.find-panel .search-guide { margin:2px 0; font-size:12px; color:var(--muted); line-height:1.45; }
+.find-panel .node-search-results { grid-template-columns:minmax(0,1fr); }
+.find-panel .node-search-result { position:relative; padding-inline:20px 8px; min-width:0; min-height:48px; border-radius:6px; }
+.find-panel .node-search-result::before { content:""; position:absolute; inset-inline-start:5px; top:calc(50% - 3px); width:7px; height:7px; border-radius:50%; background:var(--focus-ring); }
+.find-panel .node-search-result[data-role="companion"]::before { border-radius:1px; background:var(--secondary); }
+.find-panel .node-search-result[data-role="room_server"]::before { border-radius:1px; transform:rotate(45deg); }
+.find-panel .node-search-result[data-role="sensor"]::before { background:transparent; border:1px solid var(--focus-ring); }
+.find-panel .node-search-result strong { font-size:13px; color:var(--ink-strong); }
+.find-panel .node-search-result span { font-size:12px; color:var(--muted); }
+.find-panel .node-search-result mark { background:transparent; color:var(--focus-ring); text-decoration:underline; text-underline-offset:2px; }
+.find-panel .node-search-result[aria-selected="true"] { box-shadow:inset 0 0 0 2px var(--focus-ring); background:var(--selected); }
+:root[data-text-size="large"] .find-panel :is(.node-search-result strong,.node-search-result span,.search-guide) { font-size:15px; }
+:root[data-motion="full"] :is(.find-panel,.display-panel,.sound-panel,.node-inspector-sheet):not([hidden]) { animation:carto-panel-in 150ms ease-out; }
+@keyframes carto-panel-in { from { opacity:.35; } to { opacity:1; } }

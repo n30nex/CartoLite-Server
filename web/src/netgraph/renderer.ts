@@ -451,10 +451,11 @@ export class NetgraphRenderer implements ViewportProjector {
   }
   #residueMS(): number { return this.#regionLayout.routes ? residueLifetime() : 1800; }
 
-  connectedNodes(): NodeV2[] {
-    return [...this.#layout.connectedNodeIDs]
-      .map((nodeID) => this.#nodesByID.get(nodeID))
-      .filter((node): node is NodeV2 => Boolean(node) && this.nodeInRegions(node!.id));
+  *connectedNodes(): IterableIterator<NodeV2> {
+    for (const id of this.#layout.connectedNodeIDs) {
+      const node = this.#nodesByID.get(id);
+      if (node && this.nodeInRegions(id)) yield node;
+    }
   }
 
   adjacentRoutes(nodeID: string): RouteV2[] {

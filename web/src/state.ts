@@ -111,8 +111,8 @@ export class LiveStore {
     // An incomplete packet must not leave a partial or dangling connection.
     const resolved: RouteSegmentView[] = [];
     for (const segment of packet.segments) {
-      const from = this.#nodeByID(segment.fromId);
-      const to = this.#nodeByID(segment.toId);
+      const from = this.get(segment.fromId);
+      const to = this.get(segment.toId);
       if (!from || !to) return null;
       resolved.push({ routeId: segment.routeId, from: endpoint(from), to: endpoint(to) });
     }
@@ -140,7 +140,16 @@ export class LiveStore {
     this.#listeners.clear();
   }
 
-  #nodeByID(id: string): NodeV2 | undefined {
+  adjacentRoutes(id: string): RouteV2[] {
+    const routes: RouteV2[] = [];
+    for (const key of this.#nodeRoutes.get(id) ?? []) {
+      const route = this.#pendingRoutes.get(key) ?? this.#routeByID(key);
+      if (route) routes.push(route);
+    }
+    return routes;
+  }
+
+  get(id: string): NodeV2 | undefined {
     const index = this.#nodeIndexes.get(id);
     return index === undefined ? undefined : this.#current.nodes[index];
   }
@@ -152,9 +161,11 @@ export class LiveStore {
 
   #queueRoute(route: RouteV2): void {
     const previous = this.#pendingRoutes.get(route.id) ?? this.#routeByID(route.id);
-    if (previous && (previous.fromId !== route.fromId || previous.toId !== route.toId)) this.#unindexRoute(previous);
+    if (!previous || previous.fromId !== route.fromId || previous.toId !== route.toId) {
+      if (previous) this.#unindexRoute(previous);
+      this.#indexRoute(route);
+    }
     this.#pendingRoutes.set(route.id, route);
-    this.#indexRoute(route);
     if (this.#routeTimer === undefined) {
       this.#routeTimer = window.setTimeout(() => this.#flushRoutes(), ROUTE_BATCH_MS);
     }
@@ -193,7 +204,7 @@ export class LiveStore {
   }
 
   #indexRoute(route: RouteV2): void {
-    for (const nodeID of new Set([route.fromId, route.toId])) {
+    for (const nodeID of [route.fromId, route.toId]) {
       let routes = this.#nodeRoutes.get(nodeID);
       if (!routes) {
         routes = new Set<string>();
@@ -204,7 +215,7 @@ export class LiveStore {
   }
 
   #unindexRoute(route: RouteV2): void {
-    for (const nodeID of new Set([route.fromId, route.toId])) {
+    for (const nodeID of [route.fromId, route.toId]) {
       const routes = this.#nodeRoutes.get(nodeID);
       routes?.delete(route.id);
       if (routes?.size === 0) this.#nodeRoutes.delete(nodeID);

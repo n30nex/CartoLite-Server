@@ -62,3 +62,30 @@ func TestHubClientCountTracksLiveSubscriptions(t *testing.T) {
 		t.Fatalf("client count after cancel = %d", count)
 	}
 }
+
+func TestReplayAcrossWrapAndSequenceGap(t *testing.T) {
+	hub := NewHub("one")
+	last := uint64(maxReplayEvents + 2)
+	for seq := uint64(1); seq <= last; seq++ {
+		hub.Publish(engine.Event{Name: "packet", Seq: seq, Data: seq})
+	}
+	current := hub.Subscribe("one", last, true)
+	defer current.cancel()
+	if current.replay != nil {
+		t.Fatal("caught-up subscriber retained a replay buffer")
+	}
+	sub := hub.Subscribe("one", last-4, true)
+	defer sub.cancel()
+	if len(sub.replay) != 4 || cap(sub.replay) != 4 {
+		t.Fatalf("expected just the four missed events, got %d/%d", len(sub.replay), cap(sub.replay))
+	}
+	hub.Publish(engine.Event{Name: "packet", Seq: last + 3, Data: 0})
+	for i, event := range sub.replay {
+		if event.seq != last-3+uint64(i) {
+			t.Fatalf("wrapped replay changed at index %d: %d", i, event.seq)
+		}
+	}
+	if !hub.Subscribe("one", last, true).reset {
+		t.Fatal("cursor crossing a sequence gap must reset")
+	}
+}

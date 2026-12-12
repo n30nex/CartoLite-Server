@@ -38,6 +38,21 @@ export function mountCinematicDock(): void {
     close.setAttribute('aria-label', id === 'find' ? 'Close node search' : 'Close sound settings');
     close.addEventListener('click', () => { if (!panel.hidden) owner.click(); owner.focus(); }); header.append(close);
   }
+  const find = document.getElementById('find-button');
+  if (find instanceof HTMLButtonElement) {
+    find.setAttribute('aria-keyshortcuts', '/');
+    find.title = (find.title || 'Find a node') + ' (/)';
+    document.addEventListener('keydown', event => {
+      if (event.key !== '/' || event.defaultPrevented || event.isComposing || event.repeat ||
+        event.ctrlKey || event.metaKey || event.altKey || document.hidden ||
+        document.querySelector('dialog[open]') || document.documentElement.hasAttribute('data-terminal-flight') ||
+        event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]')) return;
+      if (find.disabled || !find.getClientRects().length) return;
+      event.preventDefault();
+      if (find.getAttribute('aria-expanded') !== 'true') find.click();
+      document.getElementById('node-search')?.focus();
+    });
+  }
   mountNetworkHelp(view);
   mountMobileDock(controls, navigation, view);
   trackPanelHistory(controls, ['about-dialog', 'experimental-options', 'labs-options', 'view-panel', 'layers-panel', 'find-panel', 'sound-panel', 'time-panel', 'box-panel', 'regions-panel', 'region-options', 'display-panel', 'follow-card', 'node-inspector-sheet']);

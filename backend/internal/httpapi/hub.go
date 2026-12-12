@@ -58,6 +58,7 @@ func (h *Hub) Publish(event engine.Event) {
 		return
 	}
 	if h.latest > 0 && wire.seq != h.latest+1 {
+		clear(h.history)
 		h.historyStart, h.historyLen = 0, 0
 	}
 	h.latest = wire.seq
@@ -131,12 +132,15 @@ func (h *Hub) cursorPredatesHistoryLocked(after uint64) bool {
 }
 
 func (h *Hub) replayAfterLocked(after uint64) []wireEvent {
-	replay := make([]wireEvent, 0, h.historyLen)
-	for offset := 0; offset < h.historyLen; offset++ {
-		event := h.history[(h.historyStart+offset)%len(h.history)]
-		if event.seq > after {
-			replay = append(replay, event)
-		}
+	// Subscribe has checked the cursor and Publish resets the ring on gaps.
+	// Only copy the missed suffix, including when it straddles the ring end.
+	if after >= h.latest {
+		return nil
 	}
+	count := int(h.latest - after)
+	start := (h.historyStart + h.historyLen - count) % len(h.history)
+	replay := make([]wireEvent, count)
+	n := copy(replay, h.history[start:])
+	copy(replay[n:], h.history[:count-n])
 	return replay
 }

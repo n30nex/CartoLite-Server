@@ -6,7 +6,7 @@
 .nav-chevron { font-size:12px; opacity:.7; transition:transform 120ms; }
 .nav-group[open] .nav-chevron { transform:rotate(180deg); }
 .dock-views .nav-group[data-active="true"] > summary, .dock-views .nav-group[open] > summary { color:var(--ink-strong); background:var(--selected, #153a3d); border-radius:9px; }
-.dock-views .nav-popover { position:absolute; bottom:calc(100% + 10px); left:0; z-index:30; display:grid; width:210px; max-height:min(400px,calc(var(--available-height,100dvh) - 96px)); overflow:auto; padding:6px; border-radius:12px; }
+.dock-views .nav-popover { position:absolute; bottom:calc(100% + 10px); left:0; z-index:30; display:grid; width:248px; max-height:min(400px,calc(var(--available-height,100dvh) - 96px)); overflow:auto; padding:6px; border-radius:12px; }
 .dock-views details:not([open]) > .nav-popover { display:none; }
 .dock-views .nav-popover .control-button { width:100%; min-height:44px; justify-content:flex-start; border:0; border-radius:8px; text-align:left; white-space:normal; }
 .dock-views :is(a,summary):focus-visible { outline:2px solid var(--focus-ring, #67ead2); outline-offset:-2px; }
@@ -20,3 +20,39 @@ html[data-mobile-dock="true"] #view-panel .nav-popover { position:static; width:
  html:root[data-cinematic] .controls .dock-views > .nav-group > summary.control-button { padding-inline:6px; }
  .dock-views > a .view-icon,.dock-views > .nav-group > summary .view-icon { width:16px; height:16px; }
 }
+
+/* Keep the dock compact and put descriptive text inside the menus only. */
+.view-hint { display:none; }
+#view-button .view-icon { width:17px; height:17px; color:var(--focus-ring); flex:none; }
+#view-panel .view-context { margin-inline-start:auto; font:600 12px var(--font-data); color:var(--focus-ring); }
+#view-panel .nav-group > summary .nav-chevron { margin-inline-start:auto; }
+html:root .dock-views :is(.view-link[aria-current="page"],.nav-group[data-active="true"] > summary) {
+  color:var(--ink-strong); background:var(--selected); box-shadow:inset 0 -2px var(--focus-ring);
+}
+html:root :is(.nav-popover,#view-panel) .dock-views a.view-link,
+html:root .dock-views .nav-popover a.view-link {
+  display:grid; grid-template-columns:24px minmax(0,1fr); gap:2px 9px;
+  justify-items:start; align-items:center; padding:8px 11px;
+  min-height:52px; white-space:normal; text-align:start;
+}
+:is(#view-panel,.nav-popover) .view-link .view-icon { grid-row:1 / 3; width:20px; height:20px; }
+:is(#view-panel,.nav-popover) .view-link .view-hint { display:block; grid-column:2; color:var(--muted); font-size:12px; line-height:1.3; font-weight:400; }
+.view-hint::before { content:attr(data-hint); }
+html:root :is(#view-panel,.nav-popover) .view-link[aria-current="page"] { box-shadow:inset 3px 0 var(--focus-ring); }
+html:root :is(.dock-views,#view-panel) :is(summary,a,button):focus-visible {
+  outline:2px solid var(--focus-ring); outline-offset:-3px;
+}
+@media (hover:hover) {
+  html:root .dock-views :is(a,summary):hover, #view-panel header button:hover { background:var(--panel-raised); color:var(--ink-strong); }
+}
+@media (max-height:440px) {
+  :is(#view-panel,.nav-popover) .view-link .view-hint { display:none; }
+  html:root #view-panel .dock-views a.view-link { min-height:44px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion="reduced"]) :is(#view-panel:not([hidden]),.nav-group[open] > .nav-popover) {
+    animation:carto-menu-in 150ms cubic-bezier(.2,.75,.24,1);
+  }
+  :root:not([data-motion="reduced"]) .dock-views :is(a,summary) { transition:background-color 120ms,color 120ms; }
+}
+@keyframes carto-menu-in { from { opacity:0; translate:0 5px; } to { opacity:1; translate:0 0; } }

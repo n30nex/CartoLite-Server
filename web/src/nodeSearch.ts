@@ -14,23 +14,39 @@ export function wireNodeSearch(options: {
   input.setAttribute('aria-expanded', 'false');
   results.setAttribute('aria-label', 'Matching nodes');
   let previousQuery = '', previousResults = '';
+  input.enterKeyHint = 'search';
+  input.autocapitalize = 'off';
+  input.setAttribute('aria-keyshortcuts', '/');
+  const hint = document.createElement('p');
+  hint.className = 'search-guide';
+  hint.id = results.id + '-hint';
+  hint.textContent = 'Type part of a public node name.';
+  input.setAttribute('aria-describedby', hint.id);
+  results.before(hint);
 
   const render = (): void => {
     const started = performance.now();
-    const matches = options.search(input.value);
+    const hasQuery = Boolean(input.value.trim());
+    const matches = hasQuery ? options.search(input.value) : [];
+    if (hint.hidden !== hasQuery) hint.hidden = hasQuery;
+    if (input.getAttribute('aria-expanded') !== String(matches.length > 0)) input.setAttribute('aria-expanded', String(matches.length > 0));
     const rows = matches.map(({ node }) => [node.id, node.label, `${roleLabel(node.role)} · ${relativeTime(node.lastSeen)}`]);
     const signature = JSON.stringify([input.value, rows]);
-    if (signature === previousResults) { options.metrics.dataset.nodeSearchApplyMs = (performance.now() - started).toFixed(1); return; }
+    if (signature === previousResults) {
+      const active = results.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (active) input.setAttribute('aria-activedescendant', active.id);
+      options.metrics.dataset.nodeSearchApplyMs = (performance.now() - started).toFixed(1);
+      return;
+    }
     const activeNode = input.value === previousQuery
       ? results.querySelector<HTMLElement>('[aria-selected="true"]')?.dataset.nodeId : undefined;
     const scroll = input.value === previousQuery ? results.scrollTop : 0;
     previousQuery = input.value; previousResults = signature;
     input.removeAttribute('aria-activedescendant');
-    input.setAttribute('aria-expanded', String(matches.length > 0));
     results.replaceChildren();
     if (input.value.trim() && matches.length === 0) {
       const empty = document.createElement('p');
-      empty.textContent = 'No matching public labels';
+      empty.textContent = 'No matching public labels. Try a shorter name.';
       results.append(empty);
     }
     for (const [index, { node }] of matches.entries()) {
@@ -39,13 +55,20 @@ export function wireNodeSearch(options: {
       button.className = 'node-search-result';
       button.id = `${results.id}-${index}`;
       button.dataset.nodeId = node.id;
+      button.dataset.role = node.role;
       button.tabIndex = -1;
       button.setAttribute('role', 'option');
       const active = node.id === activeNode;
       button.setAttribute('aria-selected', String(active));
       if (active) input.setAttribute('aria-activedescendant', button.id);
       const label = document.createElement('strong');
-      label.textContent = node.label;
+      const query = input.value.trim();
+      const start = node.label.toLocaleLowerCase().indexOf(query.toLocaleLowerCase());
+      if (start >= 0 && node.label.slice(start, start + query.length).toLocaleLowerCase() === query.toLocaleLowerCase()) {
+        const hit = document.createElement('mark');
+        hit.textContent = node.label.slice(start, start + query.length);
+        label.append(node.label.slice(0, start), hit, node.label.slice(start + query.length));
+      } else label.textContent = node.label;
       const context = document.createElement('span');
       context.textContent = rows[index]![2]!;
       button.append(label, context);
