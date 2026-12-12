@@ -761,7 +761,10 @@ describe('render readiness under continuous traffic', () => {
       map: { getSource: () => ({}), isSourceLoaded: () => sourceLoaded },
     });
     try {
+      view.container.dataset.snapshot = 'pending';
       view.markRendering(['regions']);
+      expect(frames).toHaveLength(0);
+      view.container.dataset.snapshot = 'ready';
       for (let index = 0; index < 20; index++) view.markRendering();
       expect(frames).toHaveLength(1);
       frames.shift()!(0);
