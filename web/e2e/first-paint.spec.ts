@@ -9,7 +9,11 @@ function barrier() {
 
 test.describe('@first-paint', () => {
   test('nodes and GPU strokes arrive before the basemap, even with a delayed renderer', async ({ page }, info) => {
-    await visualFixture(page, 9);
+    // At world zoom unclustered nodes must still be visible. The regular
+    // search journey below also exercises the neighborhood-level view.
+    await visualFixture(page, 1.5);
+    let configs = 0;
+    page.on('request', r => { if (new URL(r.url()).pathname === '/api/config') configs++; });
     const scripts = barrier(), tiles = barrier();
     let providerWaiting = false, scriptWaiting = false, snapshots = 0;
     page.on('request', r => { if (new URL(r.url()).pathname === '/api/state') snapshots++; });
@@ -50,6 +54,7 @@ test.describe('@first-paint', () => {
       }))).toMatchObject({ calls: 1 });
       await expect.poll(() => scriptWaiting).toBe(true);
       await expect.poll(() => snapshots).toBe(1);
+      await expect.poll(() => configs).toBe(1);
       scripts.release();
       await expect.poll(() => snapshots).toBe(1);
       await expect.poll(() => providerWaiting).toBe(true);
@@ -70,6 +75,7 @@ test.describe('@first-paint', () => {
     await page.waitForLoadState('load');
     await expect(page.locator('#map')).toHaveAttribute('data-render-state', 'idle');
     expect(snapshots).toBe(1);
+    expect(configs).toBe(1);
     await expect(page.locator('#status')).toHaveAttribute('title', '3 nodes · 1 route');
   });
 
@@ -96,11 +102,13 @@ test.describe('@first-paint', () => {
 
   for (const path of ['/netgraph/', '/terminal/']) test('one initial snapshot and stream for ' + path, async ({ page }) => {
     await visualFixture(page);
-    let requests = 0;
+    let requests = 0, configs = 0;
+    page.on('request', r => { if (new URL(r.url()).pathname === '/api/config') configs++; });
     page.on('request', request => { if (new URL(request.url()).pathname === '/api/state') requests++; });
     await page.goto(path);
     await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-active', '1');
     await expect(page.locator('#status')).toHaveAttribute('title', /3 nodes/);
     expect(requests).toBe(1);
+    expect(configs).toBe(path === '/terminal/' ? 1 : 0);
   });
 });

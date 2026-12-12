@@ -56,6 +56,7 @@ maplibregl.setWorkerUrl(`${workerURL}?policy=openfreemap-v1`);
 
 export const DEFAULT_CENTER: [number, number] = [0, 20];
 export const DEFAULT_ZOOM = 1.4;
+const WORLD_ZOOM = 1;
 export const DETAIL_ZOOM = 8.4;
 export const LIVE_FOLLOW_SAFE_RATIO = 0.6;
 export const LIVE_FOLLOW_MIN_INTERVAL_MS = FOLLOW_DWELL_MS;
@@ -274,7 +275,7 @@ export class LiveMap {
       style: cartoVectorStyle(undefined, this.#appearance.basemap),
       center: options.initialView?.center ?? DEFAULT_CENTER,
       zoom: options.initialView?.zoom ?? DEFAULT_ZOOM,
-      minZoom: 1,
+      minZoom: WORLD_ZOOM,
       maxZoom: 18,
       attributionControl: false,
       pitchWithRotate: true,
@@ -2163,7 +2164,7 @@ export function applyClusterVisibility(map: ClusterVisibilityMap, visible: boole
     map.setLayoutProperty(layerID, 'visibility', clusterVisibility);
     changed = true;
   }
-  const minimumNodeZoom = visible ? DETAIL_ZOOM - 0.15 : 3;
+  const minimumNodeZoom = visible ? DETAIL_ZOOM - 0.15 : WORLD_ZOOM;
   for (const layerID of UNCLUSTERED_NODE_LAYER_IDS) {
     if (!map.getLayer(layerID)) continue;
     map.setLayerZoomRange(layerID, minimumNodeZoom, 24);

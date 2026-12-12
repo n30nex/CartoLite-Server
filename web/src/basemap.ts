@@ -1,3 +1,4 @@
+import { takeConfiguration } from './initialState';
 import type { StyleSpecification } from 'maplibre-gl';
 import type { BasemapStyle } from './preferences';
 import type { PublicMapConfig } from './types';
@@ -10,17 +11,11 @@ export function basemapProvider(): 'openfreemap' | 'carto' { return basemap.prov
 export function basemapFontStack(): string[] { return [basemap.provider === 'carto' ? 'Open Sans Regular' : 'Noto Sans Regular']; }
 
 export async function loadBasemapConfiguration(): Promise<void> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 8_000);
-  try {
-    const response = await fetch('/api/config', { cache: 'no-store', credentials: 'same-origin', signal: controller.signal });
-    if (!response.ok) throw new Error('Map configuration is unavailable');
-    const value = await response.json() as Partial<PublicMapConfig> | null;
-    if (value?.schemaVersion !== 1 || !value.basemap || !['openfreemap', 'carto'].includes(value.basemap.provider)) throw new Error('Map configuration is invalid');
-    const key = value.basemap.cartoBrowserKey;
-    if (value.basemap.provider === 'carto' && (typeof key !== 'string' || key.length === 0 || key.length > 8192 || /\s/.test(key))) throw new Error('CARTO browser configuration is invalid');
-    basemap = value.basemap.provider === 'carto' ? { provider: 'carto', cartoBrowserKey: key } : { provider: 'openfreemap' };
-  } finally { clearTimeout(timeout); }
+  const value = await takeConfiguration() as Partial<PublicMapConfig> | null;
+  if (value?.schemaVersion !== 1 || !value.basemap || !['openfreemap', 'carto'].includes(value.basemap.provider)) throw new Error('Map configuration is invalid');
+  const key = value.basemap.cartoBrowserKey;
+  if (value.basemap.provider === 'carto' && (typeof key !== 'string' || key.length === 0 || key.length > 8192 || /\s/.test(key))) throw new Error('CARTO browser configuration is invalid');
+  basemap = value.basemap.provider === 'carto' ? { provider: 'carto', cartoBrowserKey: key } : { provider: 'openfreemap' };
 }
 
 export function cartoVectorStyle(apiKey?: string, style: BasemapStyle = 'dark'): StyleSpecification {

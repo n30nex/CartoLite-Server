@@ -34,6 +34,25 @@ export async function requestState(signal?: AbortSignal): Promise<SnapshotRespon
   }
 }
 
+// Only geographic pages use the operator's provider configuration. Keep
+// validation in basemap.ts, with the same bounded fallback for a bad response.
+async function requestConfiguration(): Promise<unknown> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const response = await fetch('/api/config', { cache: 'no-store', credentials: 'same-origin', signal: controller.signal });
+    if (!response.ok) throw new Error('Map configuration is unavailable');
+    return await response.json();
+  } finally { clearTimeout(timeout); }
+}
+
+let configuration: Promise<unknown> | undefined;
+export function takeConfiguration(): Promise<unknown> {
+  const request = configuration ?? requestConfiguration();
+  configuration = undefined;
+  return request;
+}
+
 let pending: Promise<SnapshotResponse> | undefined;
 let owner: AbortController | undefined;
 
@@ -70,6 +89,10 @@ export async function takeInitialRequest(): Promise<SnapshotResponse> {
 
 if (typeof document !== 'undefined' && document.querySelector('script[data-request-mesh]')) {
   pending = start();
+  if (document.querySelector('script[data-request-basemap]')) {
+    configuration = requestConfiguration();
+    void configuration.catch(() => {});
+  }
   // Observe early rejection while the renderer downloads. The view still
   // receives the original failure and offers a retry.
   void pending.catch(() => {});

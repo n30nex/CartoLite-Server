@@ -219,7 +219,7 @@ describe('optional map layers', () => {
 
     expect(applyClusterVisibility(map, false)).toBe(true);
     expect(setLayoutProperty.mock.calls).toEqual(CLUSTER_LAYER_IDS.map((id) => [id, 'visibility', 'none']));
-    expect(setLayerZoomRange.mock.calls).toEqual(nodeLayerIDs.map((id) => [id, 3, 24]));
+    expect(setLayerZoomRange.mock.calls).toEqual(nodeLayerIDs.map((id) => [id, 1, 24]));
 
     setLayoutProperty.mockClear();
     setLayerZoomRange.mockClear();

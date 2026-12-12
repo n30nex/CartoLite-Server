@@ -9,13 +9,14 @@ const manifest = JSON.parse(await readFile('dist/.vite/manifest.json','utf8'));
 const snapshot = manifest['src/initialState.ts'];
 if (!snapshot?.isEntry || !/^assets\/[\w.-]+\.js$/.test(snapshot.file)) throw new Error('Missing state entry');
 if (snapshot.imports?.length) throw new Error('Snapshot entry must have no dependencies');
-const early = '<script type="module" fetchpriority="high" data-request-mesh src="/' + snapshot.file + '"></script>';
-function prime(document) {
-  return document.replace(/<meta charset="UTF-8"\s*\/?>/i, '$&\n    ' + early);
+const early = '<script type="module" fetchpriority="high" data-request-mesh data-request-basemap src="/' + snapshot.file + '"></script>';
+function prime(document, entry = early) {
+  return document.replace(/<meta charset="UTF-8"\s*\/?>/i, '$&\n    ' + entry);
 }
 html = prime(html);
-const graph = prime(await readFile('dist/netgraph/index.html', 'utf8'));
-if (!html.includes(early) || !graph.includes(early)) throw new Error('Missing state entry in document');
+const graphEntry = early.replace(' data-request-basemap', '');
+const graph = prime(await readFile('dist/netgraph/index.html', 'utf8'), graphEntry);
+if (!html.includes(early) || !graph.includes(graphEntry)) throw new Error('Missing state entry in document');
 await writeFile('dist/index.html', html);
 await writeFile('dist/netgraph/index.html', graph);
 
