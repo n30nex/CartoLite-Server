@@ -14,6 +14,11 @@ test.describe('@first-paint', () => {
     let providerWaiting = false, scriptWaiting = false, snapshots = 0;
     page.on('request', r => { if (new URL(r.url()).pathname === '/api/state') snapshots++; });
     await page.addInitScript(() => {
+      const fetch = window.fetch;
+      window.fetch = function (input, init) {
+        if (input === '/api/state') performance.mark('fixture:fetch');
+        return fetch.call(this, input, init);
+      };
       window.addEventListener('cartolite-map-ready', e => {
         const map = (e as CustomEvent).detail.view.map;
         const check = () => {
@@ -37,8 +42,16 @@ test.describe('@first-paint', () => {
     });
     try {
       await page.goto('/', { waitUntil: 'commit' });
-      await expect.poll(() => ({ scriptWaiting, snapshots })).toEqual({ scriptWaiting: true, snapshots: 1 });
+      // Measure dispatch and network arrival separately while main is blocked.
+      await expect.poll(() => page.evaluate(() => ({
+        ready: document.readyState,
+        downloads: performance.getEntriesByType('resource').map(entry => new URL(entry.name).pathname).filter(name => name.endsWith('.js')),
+        calls: performance.getEntriesByName('fixture:fetch').length,
+      }))).toMatchObject({ calls: 1 });
+      await expect.poll(() => scriptWaiting).toBe(true);
+      await expect.poll(() => snapshots).toBe(1);
       scripts.release();
+      await expect.poll(() => snapshots).toBe(1);
       await expect.poll(() => providerWaiting).toBe(true);
       await expect.poll(() => page.evaluate(() => ['nodes-rendered','routes-drawn'].every(
         name => performance.getEntriesByName('cartolite:' + name).length > 0

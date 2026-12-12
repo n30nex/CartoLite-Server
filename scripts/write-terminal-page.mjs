@@ -9,7 +9,7 @@ const manifest = JSON.parse(await readFile('dist/.vite/manifest.json','utf8'));
 const snapshot = manifest['src/initialState.ts'];
 if (!snapshot?.isEntry || !/^assets\/[\w.-]+\.js$/.test(snapshot.file)) throw new Error('Missing state entry');
 if (snapshot.imports?.length) throw new Error('Snapshot entry must have no dependencies');
-const early = '<script type="module" async fetchpriority="high" data-request-mesh src="/' + snapshot.file + '"></script>';
+const early = '<script type="module" fetchpriority="high" data-request-mesh src="/' + snapshot.file + '"></script>';
 function prime(document) {
   return document.replace(/<meta charset="UTF-8"\s*\/?>/i, '$&\n    ' + early);
 }
@@ -31,7 +31,7 @@ if(!css.size)throw new Error('Terminal stylesheet missing');
 const script = `<script type="module" src="/${entry.file}"></script>`;
 const style = [...css].map(path=>`<link rel="stylesheet" href="/${path}">`).join('\n');
 const terminal = html.replace('<html lang="en">', '<html lang="en" data-terminal="true">')
-  .replace('<head>', `<head>\n${script}`)
+  .replace(early, () => early + '\n' + script)
   .replace('</head>', `${style}\n</head>`)
   .replace(/<title>(.*?)<\/title>/, '<title>Terminal · $1</title>')
   .replace('aria-label="CartoLite live map"', 'aria-label="CartoLite Terminal live map"')
