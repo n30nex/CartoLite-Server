@@ -4,7 +4,9 @@ import { openViewMenu } from './dockControls';
 
 test('grouped icon navigation keeps direct views, keyboard access and node context',async({page})=>{
   await visualFixture(page);await page.goto('/');await expect(page.locator('html')).toHaveAttribute('data-fixture-stream','ready');
+  await openViewMenu(page);
   await page.keyboard.press('/');
+  await expect(page.locator('#experimental-options')).toBeHidden();
   await expect(page.locator('#node-search')).toBeFocused();
   await page.locator('#node-search').fill('Visual Alpha');
   await expect(page.locator('.node-search-result mark').first()).toHaveText('Visual Alpha');

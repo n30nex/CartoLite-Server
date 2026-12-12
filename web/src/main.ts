@@ -407,7 +407,6 @@ async function start(): Promise<void> {
     const initial = await fetchState(startup.signal);
     if (startup.signal.aborted) return;
     const requestedSelection = requestedNode();
-    if (requestedSelection) liveMap.map.once('idle', () => liveMap.selectNodeByID(requestedSelection, false));
     const liveStore = new LiveStore(initial);
     store = liveStore;
     let streamConnected = false;
@@ -548,6 +547,13 @@ async function start(): Promise<void> {
       if (changes?.reset || changes?.nodes?.length) refreshSearch();
       updateStatus();
     });
+    // Either layer installation or the first state response may arrive first.
+    if (requestedSelection && initial.nodes.some(node => node.id === requestedSelection)
+      && !liveMap.selectNodeByID(requestedSelection, false)) {
+      liveMap.map.once('load', () => {
+        if (!startup.signal.aborted && !liveMap.getSelectedNodeID()) liveMap.selectNodeByID(requestedSelection, false);
+      });
+    }
     const savedView = loadSavedView(browserStorage(), activeViewClass);
     if (savedView) {
       mapElement.dataset.viewSource = liveMap.restore(savedView.center, savedView.zoom, initial.nodes)
@@ -589,6 +595,13 @@ async function start(): Promise<void> {
       }, 160);
     });
 
+    let updatedAt = initial.status.lastPacketAt ?? 0;
+    const recordUpdate = (at: number) => {
+      if (at <= updatedAt) return;
+      updatedAt = at;
+      const updated = formatUpdate(at);
+      if (lastUpdate.textContent !== updated) lastUpdate.textContent = updated;
+    };
     const liveFeed = new LiveFeed(initial, {
       onConnection(connected) {
         streamConnected = connected;
@@ -599,10 +612,8 @@ async function start(): Promise<void> {
       },
       onPacket(event, replayed) {
         const packet = liveStore.applyPacket(event);
-        if (!replayed) {
-          const updated = formatUpdate(event.at);
-          if (lastUpdate.textContent !== updated) lastUpdate.textContent = updated;
-        }
+        // Replay advances the observed timestamp, but never motion or audio.
+        recordUpdate(event.at);
         if (!packet || replayed) return;
         liveAnimator.add(packet, { longHaul: potentialLongHaulPacket(packet) });
         const scheduled = uiPreferences.livePackets ? routeSonifier.play(packet) : 0;
@@ -612,12 +623,14 @@ async function start(): Promise<void> {
       },
       onStatus(event) {
         liveStore.updateStatus(event.status, event.seq);
+        if (event.status.lastPacketAt) recordUpdate(event.status.lastPacketAt);
       },
       async recover(signal) {
         const snapshot = await fetchState(signal);
         if (signal.aborted) return snapshot;
         liveStore.replace(snapshot);
-        lastUpdate.textContent = formatUpdate(snapshot.status.lastPacketAt ?? snapshot.serverTime);
+        updatedAt = snapshot.status.lastPacketAt ?? 0;
+        lastUpdate.textContent = formatUpdate(updatedAt);
         return snapshot;
       },
       onError(error) {
@@ -655,7 +668,7 @@ async function start(): Promise<void> {
       setLiveFollow(false);
       liveMap.home(liveStore.snapshot.nodes);
     });
-    lastUpdate.textContent = formatUpdate(initial.status.lastPacketAt ?? initial.serverTime);
+    lastUpdate.textContent = formatUpdate(updatedAt);
   } catch (error) {
     if (startup.signal.aborted) return;
     feed?.stop();
@@ -736,7 +749,7 @@ function closeFindPanel(): void {
 
 const updateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 function formatUpdate(timestamp: number): string {
-  if (!Number.isFinite(timestamp) || timestamp <= 0) return 'Waiting for live state…';
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return 'Waiting for packets…';
   return updateFormat.format(timestamp);
 }
 

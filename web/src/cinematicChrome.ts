@@ -49,6 +49,7 @@ export function mountCinematicDock(): void {
         event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]')) return;
       if (find.disabled || !find.getClientRects().length) return;
       event.preventDefault();
+      for (const group of navigation.querySelectorAll<HTMLDetailsElement>('details[open]')) group.open = false;
       if (find.getAttribute('aria-expanded') !== 'true') find.click();
       document.getElementById('node-search')?.focus();
     });

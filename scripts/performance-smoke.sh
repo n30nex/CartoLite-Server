@@ -73,14 +73,31 @@ rate=$((packet_count * 1000000000 / elapsed_ns))
 echo "$packet_count packets published at ${rate}/s with $client_count SSE clients"
 test "$rate" -ge 100
 
+# The publisher can finish before the broker flushes its last burst. Require
+# two consecutive empty readings in the same bounded window, with no drops.
+empty=0
 for _ in $(seq 1 20); do
-  if curl --fail --silent "$base_url/readyz" | jq -e '.ready == true and .dropped == 0 and .queueDepth == 0' >/dev/null; then
-    break
+  sample="$(curl --fail --silent --show-error "$base_url/readyz")"
+  if ! jq -e '.ready == true and .dropped == 0' <<<"$sample" >/dev/null; then
+    echo "Post-load readiness or drop check failed" >&2
+    exit 1
+  fi
+  if jq -e '.queueDepth == 0' <<<"$sample" >/dev/null; then
+    empty=$((empty + 1))
+    if [[ "$empty" -eq 2 ]]; then break; fi
+  else
+    empty=0
   fi
   sleep 1
 done
-curl --fail --silent "$base_url/readyz" | jq -e '.ready == true and .dropped == 0 and .queueDepth == 0' >/dev/null
-curl --fail --silent "$base_url/api/state" | jq -e '.status.dropped == 0' >/dev/null
+if [[ "$empty" -ne 2 ]]; then
+  echo "Ingest queue did not stay drained within 20 samples" >&2
+  exit 1
+fi
+curl --fail --silent --show-error "$base_url/api/state" | jq -e '.status.dropped == 0' >/dev/null || {
+  echo "Post-load snapshot reported drops or was unavailable" >&2
+  exit 1
+}
 
 rss_kib="$(awk '/^VmRSS:/ {print $2}' "/proc/$container_pid/status")"
 [[ "$rss_kib" =~ ^[0-9]+$ ]]
