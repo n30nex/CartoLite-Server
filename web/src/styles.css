@@ -445,3 +445,37 @@ details.map-layer-group, .map-appearance { border-top: 1px solid var(--panel-bor
 .scene-control { grid-template-columns: auto minmax(0, 1fr); }
 .scene-control select { width: 100%; min-width: 0; }
 .sound-panel .sound-description { display: block; min-height: 2.8em; line-height: 1.4; }
+
+/* Use the pressed state, even if an older saved toggle still has .selected. */
+#layers-panel .layer-toggles .control-button[aria-pressed] {
+  gap:5px; padding:6px 8px; border-color:var(--divider); color:var(--ink);
+  background:var(--field-bg); box-shadow:none; line-height:1.25; white-space:normal; text-align:left;
+}
+#layers-panel .layer-toggles .control-button[aria-pressed] span { min-width:0; overflow-wrap:anywhere; }
+#layers-panel .layer-toggles .control-button[aria-pressed]::after {
+  font-size:10px; font-weight:650; color:var(--muted); letter-spacing:.02em;
+}
+#layers-panel .layer-toggles .control-button[aria-pressed="true"] {
+  background:var(--selected); border-color:var(--panel-border); color:var(--ink-strong);
+}
+#layers-panel .layer-toggles [aria-pressed="true"] :is(svg,path,circle),
+#layers-panel .layer-toggles .control-button[aria-pressed="true"]::after { color:var(--focus-ring); }
+#layers-panel .layer-toggles .control-button[aria-pressed]:focus-visible {
+  outline:2px solid var(--focus-ring); outline-offset:-3px;
+}
+#layers-panel .map-options-header strong { font-size:15px; font-weight:700; }
+#layers-panel .map-options-subtitle { font-variant-numeric:tabular-nums; }
+#layers-panel .layer-combinations { border-bottom:0; padding-bottom:2px; }
+#layers-panel .layer-combinations button { flex:1 1 auto; }
+#layers-panel .layer-combinations > span, #layers-panel .map-layer-group h2 { color:var(--ink-strong); font-weight:650; }
+@media (hover:hover) {
+  #layers-panel .layer-toggles .control-button[aria-pressed]:hover,
+  #layers-panel .layer-combinations button:hover { border-color:var(--focus-ring); }
+}
+@media (max-width:359px) {
+  #layers-panel .layer-toggles .control-button[aria-pressed] { padding-inline:5px; gap:4px; }
+  #layers-panel .layer-toggles .control-icon { display:none; }
+}
+@media (max-width:480px) {
+  :root[data-text-size="large"] #layers-panel .layer-toggles { grid-template-columns:minmax(0,1fr); }
+}

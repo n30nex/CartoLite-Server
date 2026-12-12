@@ -60,3 +60,19 @@ it('honours a query typed before wiring and highlights after a case-expanded pre
   expect(results.querySelector('mark')?.textContent).toBe('Lake');
   expect(results.querySelector('strong')?.textContent).toBe('İzmir Lake');
 });
+
+it('distinguishes a pending snapshot from an empty result for the same query', () => {
+  document.body.innerHTML = '<input><div id="choices"></div>';
+  const input = document.querySelector('input')!;
+  const results = document.getElementById('choices')!;
+  let ready = false;
+  const search = vi.fn(() => []);
+  const render = wireNodeSearch({ input, results, metrics: results, ready: () => ready, search, select: vi.fn(), dismiss: vi.fn() });
+  input.value = 'Alpha';
+  render();
+  expect(search).not.toHaveBeenCalled();
+  expect(results.textContent).toContain('Loading nodes');
+  ready = true;
+  render();
+  expect(results.textContent).toContain('No matching');
+});

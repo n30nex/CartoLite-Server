@@ -29,6 +29,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
   #routes: readonly Feature<LineString>[] = [];
   #hitPaths: HitPath[] = [];
   #vertexCount = 0;
+  #firstDraw = true;
   #dirty = true;
   #visible = false;
   #maximumBand = 3;
@@ -250,6 +251,19 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
       for (const pair of pieces) {
         if (!terrain) {
           segments.push({from:position(pair[0]),to:position(pair[1]),color,opacity,band});
+          // Bound temporary allocations for large flat scenes as well as terrain.
+          if (segments.length * 6 * STROKE_VERTEX_FLOATS >= GPU_CHUNK_FLOATS) {
+            chunks.push(strokeVertices(segments, origin));
+            segments.length = 0;
+            const elapsed = performance.now() - sliceStarted;
+            if (elapsed >= 6) {
+              maximumSlice = Math.max(maximumSlice, elapsed);
+              workMs += elapsed;
+              await new Promise<void>(resolve => setTimeout(resolve, 0));
+              if (this.#map !== map || this.#buildEpoch !== epoch) return;
+              sliceStarted = performance.now();
+            }
+          }
           continue;
         }
         let fractions = [0, 1];
@@ -288,7 +302,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     if (terrain) {
       const remainder = packed as Float32Array | undefined;
       if (remainder && packedOffset) chunks.push(remainder.subarray(0, packedOffset));
-    } else chunks.push(strokeVertices(segments, origin));
+    } else if (segments.length) chunks.push(strokeVertices(segments, origin));
     if (this.#map !== map || this.#buildEpoch !== epoch) return;
     const finalSlice = performance.now() - sliceStarted;
     workMs += finalSlice;
@@ -297,7 +311,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     this.#building = false;
     if (this.#refreshTimer !== undefined) clearTimeout(this.#refreshTimer);
     this.#refreshTimer = undefined;
-    if (terrain) map.triggerRepaint();
+    if (terrain || sliceStarted !== started) map.triggerRepaint();
   }
   render(gl: GL, options: CustomRenderMethodInput): void {
     if (!this.#resources || !this.#map || !this.#visible) return;
@@ -397,6 +411,10 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
         offset += size;
       });
       gl.drawArrays(gl.TRIANGLES, 0, chunk.count);
+    }
+    if (this.#firstDraw) {
+      this.#firstDraw = false;
+      performance.mark('cartolite:routes-drawn');
     }
     gl.depthMask(depthMask);
     if (depth) gl.enable(gl.DEPTH_TEST);

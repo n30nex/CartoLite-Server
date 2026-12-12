@@ -27,10 +27,11 @@
           <span aria-hidden="true">⌘</span><span>Netgraph</span>
         </a>
         <div id="status" class="status" data-state="loading" role="status">
-          <span class="status-dot" aria-hidden="true"></span><span id="status-text">Starting…</span>
+          <span class="status-dot" aria-hidden="true"></span><span id="status-text">Loading mesh…</span>
           <span id="traffic-meter" class="traffic-meter" data-level="0" aria-hidden="true">
             <i></i><i></i><i></i><i></i><i></i>
           </span>
+          <span id="status-counts" aria-hidden="true"></span>
         </div>
       </section>
       <section class="controls glass" aria-label="Map controls">
@@ -70,7 +71,7 @@
               </svg>
               <span>Routes</span>
             </button>
-                <button id="live-packets-button" class="control-button" type="button" aria-label="Live packets" aria-pressed="true"><span>Live packets</span></button>
+                <button id="live-packets-button" class="control-button" type="button" aria-label="Live packets" aria-pressed="true"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"></path></svg><span>Live packets</span></button>
                 <button id="heatmap-button" class="control-button selected" type="button" aria-label="Heatmap" aria-pressed="true" title="Hide heatmap">
               <svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="12" r="2.5"></circle>
@@ -101,9 +102,9 @@
             <details id="map-detail-options" class="map-layer-group">
               <summary>Map details</summary>
               <div class="layer-toggles">
-                <button id="node-labels-button" class="control-button" type="button" aria-label="Node labels" aria-pressed="true"><span>Node labels</span></button>
-                <button id="map-labels-button" class="control-button" type="button" aria-label="Place labels" aria-pressed="true"><span>Place labels</span></button>
-                <button id="roads-button" class="control-button" type="button" aria-label="Roads" aria-pressed="true"><span>Roads</span></button>
+                <button id="node-labels-button" class="control-button" type="button" aria-label="Node labels" aria-pressed="true"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h12l7 8-7 8H3z M7 10v4 M11 10h4 M11 14h3"></path></svg><span>Node labels</span></button>
+                <button id="map-labels-button" class="control-button" type="button" aria-label="Place labels" aria-pressed="true"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z M14 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"></path></svg><span>Place labels</span></button>
+                <button id="roads-button" class="control-button" type="button" aria-label="Roads" aria-pressed="true"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21 9 3 M21 21 15 3 M12 5v2 M12 11v2 M12 17v3"></path></svg><span>Roads</span></button>
 
               </div>
             </details>
@@ -123,7 +124,7 @@
               </svg>
               <span>3D</span>
             </button>
-                  <button id="buildings-button" class="control-button" type="button" aria-label="Buildings" aria-pressed="false"><span>Buildings</span></button>
+                  <button id="buildings-button" class="control-button" type="button" aria-label="Buildings" aria-pressed="false"><svg class="control-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V4h11v17M14 9h7v12H3 M7 8h3M7 12h3M7 16h3 M17 13h1M17 17h1"></path></svg><span>Buildings</span></button>
                 </div>
                 <p id="building-status" class="layer-hint" aria-live="polite">Buildings appear at neighborhood zoom.</p>
                 <label class="map-slider" for="terrain-relief"><span>Topo shading</span><output id="terrain-relief-output" for="terrain-relief">75%</output><input id="terrain-relief" type="range" min="0" max="100" step="5" value="75" /></label>
@@ -199,7 +200,8 @@
       <div id="tooltip" class="tooltip glass" role="tooltip" hidden></div>
       <section id="node-inspector-sheet" class="node-inspector-sheet glass" aria-label="Selected node details" hidden></section>
       <div id="fatal" class="fatal glass" role="alert" hidden>
-        Unable to load the map. Check your connection, then try again.<br />
+        <strong>Map unavailable</strong>
+        <span>Check your connection, then try again.</span>
         <a class="control-button" href="">Try again</a>
       </div>
       <dialog id="about-dialog" class="about-dialog glass" aria-labelledby="about-title">

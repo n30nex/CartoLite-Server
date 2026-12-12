@@ -20,7 +20,7 @@ import type {
 import { colorWithAlpha as alphaColor } from './trafficVisuals';
 import { basemapFontStack, basemapProvider, cartoVectorRequestURL, cartoVectorStyle } from './basemap';
 import { longitudeDelta } from './worldGeometry';
-import { DEFAULT_UI_PREFERENCES, viewClass, type UiPreferences } from './preferences';
+import { DEFAULT_UI_PREFERENCES, viewClass, type SavedView, type UiPreferences } from './preferences';
 import { FOLLOW_DWELL_MS, followEndpoints } from './liveFollow';
 import {
   buildNodeInspectorModel,
@@ -118,7 +118,8 @@ export const HEAT_RENDER_BUDGET = 600;
 const ROUTE_REPRESENTATION_EXACT = 'exact';
 const ROUTE_REPRESENTATION_NATIONAL = 'national';
 const ROUTE_REPRESENTATION_REGIONAL = 'regional';
-const ROUTE_SOURCE_BUILD_BATCH = 256;
+const ROUTE_SOURCE_BUILD_BATCH = 64;
+const ROUTE_SLICE_MS = 4;
 export const ROUTE_LIVE_UPDATE_INTERVAL_MS = 8_000;
 
 export function routeHydrationDelay(lastStartedAt: number, now: number): number {
@@ -141,6 +142,7 @@ export interface LiveMapFocus {
 }
 
 export interface LiveMapOptions {
+  initialView?: SavedView | null;
   appearance?: UiPreferences;
   onFocusChange?: (focus: LiveMapFocus | null) => void;
   onRouteRepresentationChange?: (representation: RouteRepresentation) => void;
@@ -181,6 +183,7 @@ export class LiveMap {
   #routeIDsByNode = new Map<string, Set<string>>();
   #nodeFeatureIDs = new Set<string>();
   #clusterFeatureIDs = new Set<string>();
+  #clustersHydrated = false;
   #heatFeatureIDs = new Set<string>();
   #heatScores = new Map<string, number>();
   #heatKindScores = new Map<string, Map<PacketKind, number>>();
@@ -268,8 +271,8 @@ export class LiveMap {
     this.map = new maplibregl.Map({
       container: this.container,
       style: cartoVectorStyle(undefined, this.#appearance.basemap),
-      center: DEFAULT_CENTER,
-      zoom: DEFAULT_ZOOM,
+      center: options.initialView?.center ?? DEFAULT_CENTER,
+      zoom: options.initialView?.zoom ?? DEFAULT_ZOOM,
       minZoom: 1,
       maxZoom: 18,
       attributionControl: false,
@@ -296,12 +299,14 @@ export class LiveMap {
     const creditSize = new ResizeObserver(() => document.documentElement.style.setProperty('--map-credits-height', `${credits.offsetHeight}px`));
     creditSize.observe(credits);
     this.map.once('remove', () => creditSize.disconnect());
-    // Evented runs on listeners before once listeners. Keep initial indexing
-    // ahead of load consumers (Find), then unregister before graphics recovery.
+    // The inline style can host our sources before third-party tiles, sprites
+    // and glyphs settle. Install once and ahead of Find and selection listeners.
     const installInitialLayers = (): void => {
+      this.map.off('style.load', installInitialLayers);
       this.map.off('load', installInitialLayers);
-      this.#installLayers();
+      if (!this.#destroyed && !this.#layersReady) this.#installLayers();
     };
+    this.map.on('style.load', installInitialLayers);
     this.map.on('load', installInitialLayers);
     this.map.on('movestart', () => { this.container.dataset.cameraMoving = 'true'; });
     this.map.on('sourcedata', (event) => {
@@ -364,7 +369,9 @@ export class LiveMap {
         routeIDs.push(route.id);
         routeFeatureIDs.add(route.id);
       }
-      for (const endpointID of this.#updateHeatIndex(routeIDs)) heatNodeIDs.add(endpointID);
+      if (this.#heatmapVisible) {
+        for (const endpointID of this.#updateHeatIndex(routeIDs)) heatNodeIDs.add(endpointID);
+      } else this.#heatDataDirty = true;
     }
     if (routeFeatureIDs.size > 0) {
       for (const routeID of routeFeatureIDs) this.#dirtyRouteIDs.add(routeID);
@@ -391,18 +398,20 @@ export class LiveMap {
     this.#rebuildRouteIndex();
     const nodes = this.#scopeNodeCollection(state.nodes, now);
     (this.map.getSource(NODE_SOURCE_ID) as GeoJSONSource).setData(nodes);
-    (this.map.getSource(NODE_CLUSTER_SOURCE_ID) as GeoJSONSource).setData(nodes);
     this.#nodeFeatureIDs = new Set(nodes.features.map((feature) => String(feature.id)));
-    this.#clusterFeatureIDs = new Set(nodes.features.map((feature) => String(feature.id)));
+    // A second full GeoJSON transfer and Supercluster index are only needed
+    // when the user enables clusters. A reset invalidates any hidden copy.
+    this.#clustersHydrated = false;
+    this.#clusterFeatureIDs.clear();
+    if (this.#clustersVisible) this.#populateClusters(nodes);
 
     this.#routeDataDirty = true;
     this.#rebuildAllRoutes = true;
     this.#dirtyRouteIDs.clear();
     this.#hydrateRouteSource(now);
 
-    this.#rebuildHeatIndex(now);
     this.#heatDataDirty = true;
-    if (this.#heatmapVisible) this.#refreshHeatSource();
+    if (this.#heatmapVisible) this.#refreshHeatSource(now);
 
     this.#updateFocusData();
     if (this.#selectedNodeID) this.#applyFocusState(false);
@@ -417,7 +426,7 @@ export class LiveMap {
       features.set(id, node && validEndpoint(node) ? this.#scopeNodeFeature(node, now) : undefined);
     }
     const nodesChanged = this.#applyFeatureDiff(NODE_SOURCE_ID, this.#nodeFeatureIDs, features);
-    const clustersChanged = this.#applyFeatureDiff(NODE_CLUSTER_SOURCE_ID, this.#clusterFeatureIDs, features);
+    const clustersChanged = this.#clustersHydrated && this.#applyFeatureDiff(NODE_CLUSTER_SOURCE_ID, this.#clusterFeatureIDs, features);
     return nodesChanged || clustersChanged;
   }
 
@@ -586,7 +595,8 @@ export class LiveMap {
     return changed;
   }
 
-  #refreshHeatSource(): void {
+  #refreshHeatSource(now = trafficNow()): void {
+    this.#rebuildHeatIndex(now);
     const collection = heatCollection(this.#nodesByID, this.#heatScores, this.#heatKindScores);
     (this.map.getSource(ACTIVITY_HEAT_SOURCE_ID) as GeoJSONSource).setData(collection);
     this.#heatFeatureIDs = new Set(collection.features.map((feature) => String(feature.id)));
@@ -821,7 +831,6 @@ export class LiveMap {
 
   #scopeNodeCollection(nodes: readonly NodeV2[], now: number): FeatureCollection<Point> {
     if (!this.#scopeSettings.enabled) return nodeCollection(nodes, now);
-    if (!this.#scopeSettings.enabled) return nodeCollection(nodes, now);
     return { type: 'FeatureCollection', features: nodes.filter(validEndpoint).map(node => this.#scopeNodeFeature(node, now)).filter((feature): feature is Feature<Point> => feature !== undefined) };
   }
 
@@ -832,6 +841,7 @@ export class LiveMap {
     const epoch = ++this.#scopeEpoch;
     const nodes = this.#scopeNodeCollection([...this.#nodesByID.values()], trafficNow());
     this.#nodeFeatureIDs = new Set(nodes.features.map(feature => String(feature.id)));
+    this.#clustersHydrated = true;
     this.#clusterFeatureIDs = new Set(this.#nodeFeatureIDs);
     // Keep fixed cluster slots; apply the matching palette after the worker has
     // received both sources, avoiding old counts rendered with new slot colors.
@@ -904,6 +914,8 @@ export class LiveMap {
     return packetMatchesFollow(packet, this.#selectedNodeID);
   }
 
+  get nodesReady(): boolean { return this.#layersReady && this.#lastState !== undefined; }
+
   findNodes(query: string, limit = 8): NodeSearchResult[] {
     return searchNodes(this.#nodesByID.values(), query, limit);
   }
@@ -959,9 +971,18 @@ export class LiveMap {
     } else if (!visible) {
       source.setData(EMPTY_POINTS);
       this.#heatFeatureIDs.clear();
+      this.#heatScores.clear();
+      this.#heatKindScores.clear();
+      this.#routeHeat.clear();
       this.#heatDataDirty = true;
     }
     this.markRendering();
+  }
+
+  #populateClusters(nodes: FeatureCollection<Point>): void {
+    (this.map.getSource(NODE_CLUSTER_SOURCE_ID) as GeoJSONSource).setData(nodes);
+    this.#clusterFeatureIDs = new Set(this.#nodeFeatureIDs);
+    this.#clustersHydrated = true;
   }
 
   setClustersVisible(visible: boolean): void {
@@ -969,6 +990,9 @@ export class LiveMap {
     this.container.dataset.clustersVisible = String(visible);
     if (!visible) this.#setHighlightedCluster(null);
     if (!this.#layersReady) return;
+    if (visible && !this.#clustersHydrated && this.#lastState) {
+      this.#populateClusters(this.#scopeNodeCollection([...this.#nodesByID.values()], trafficNow()));
+    }
     if (applyClusterVisibility(this.map, visible)) this.markRendering();
   }
 
@@ -1585,8 +1609,8 @@ export class LiveMap {
       const sourcesSettled = [...this.renderingSources].every((sourceID) => (
         Boolean(this.map.getSource(sourceID)) && this.map.isSourceLoaded(sourceID)
       ));
-      const awaitingVisibleRoutes = this.routesVisible
-        && (!this.#lastState || this.container.dataset.exactRoutesReady !== 'true');
+      const awaitingVisibleRoutes = !this.#lastState ||
+        (this.routesVisible && this.container.dataset.exactRoutesReady !== 'true');
       if (awaitingVisibleRoutes || (this.routesVisible && this.#routeHydrating) || !sourcesSettled) {
         settledFrames = 0;
         window.requestAnimationFrame(settle);
@@ -2655,11 +2679,11 @@ async function buildRouteSourceCollections(
 ): Promise<RouteSourceCollections | undefined> {
   const exact: Feature<LineString>[] = [];
   let maxSliceMS = 0;
-
+  let sliceStarted = performance.now();
+  // Check the budget in small blocks. Cheap routes can share one task, even
+  // on slow displays. Never make the first block wait for a repaint.
   for (let offset = 0; offset < routes.length; offset += ROUTE_SOURCE_BUILD_BATCH) {
-    await nextAnimationFrame();
     if (!active()) return undefined;
-    const sliceStarted = performance.now();
     const end = Math.min(routes.length, offset + ROUTE_SOURCE_BUILD_BATCH);
     for (let index = offset; index < end; index += 1) {
       const route = routes[index];
@@ -2669,7 +2693,12 @@ async function buildRouteSourceCollections(
       if (!feature) continue;
       exact.push(feature);
     }
-    maxSliceMS = Math.max(maxSliceMS, performance.now() - sliceStarted);
+    const elapsed = performance.now() - sliceStarted;
+    maxSliceMS = Math.max(maxSliceMS, elapsed);
+    if (elapsed >= ROUTE_SLICE_MS && end < routes.length) {
+      await yieldRouteWork();
+      sliceStarted = performance.now();
+    }
   }
 
   if (!active()) return undefined;
@@ -2679,8 +2708,9 @@ async function buildRouteSourceCollections(
   };
 }
 
-function nextAnimationFrame(): Promise<void> {
-  return new Promise((resolve) => window.requestAnimationFrame(() => resolve()));
+function yieldRouteWork(): Promise<void> {
+  const { scheduler } = window as Window & { scheduler?: { yield?: () => Promise<void> } };
+  return scheduler?.yield?.() ?? new Promise<void>(resolve => window.setTimeout(resolve, 0));
 }
 
 function routeTrunkFeatures(

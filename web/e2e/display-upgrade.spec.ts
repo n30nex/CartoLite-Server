@@ -68,7 +68,7 @@ test('reports missing tiles while keeping node data and Netgraph available', asy
   await visualFixture(page);
   await page.route('https://tiles.openfreemap.org/fixture/**', (route) => route.abort());
   await page.goto('/');
-  await expect(page.locator('#status')).toHaveAttribute('title', '3 nodes · 1 routes');
+  await expect(page.locator('#status')).toHaveAttribute('title', '3 nodes · 1 route');
   await expect(page.locator('#map-notice')).toBeVisible();
   await expect(page.locator('#map-notice')).toContainText('Some map details could not load');
   await page.goto('/netgraph/');

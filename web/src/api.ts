@@ -19,6 +19,7 @@ export async function fetchState(signal?: AbortSignal): Promise<StateV2> {
   try {
     const response = await fetch('/api/state', {
       cache: 'no-store',
+      priority: 'high',
       credentials: 'same-origin',
       headers: { Accept: 'application/json' },
       signal: controller.signal

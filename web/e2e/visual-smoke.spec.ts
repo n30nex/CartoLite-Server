@@ -53,7 +53,7 @@ test('renders the live route map and privacy-safe state', async ({ page }, testI
     animationName: 'none',
     backgroundImage: 'none',
   });
-  await expect(page.locator('#status-text')).not.toHaveText('Starting…');
+  await expect(page.locator('#status')).not.toHaveAttribute('data-state', 'loading');
   const routeWindow = page.locator('#route-window');
   const layersSummary = page.locator('#layers-summary');
   if (mobile) {

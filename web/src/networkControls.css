@@ -77,3 +77,52 @@
 :root[data-text-size="large"] .find-panel :is(.node-search-result strong,.node-search-result span,.search-guide) { font-size:15px; }
 :root[data-motion="full"] :is(.find-panel,.display-panel,.sound-panel,.node-inspector-sheet):not([hidden]) { animation:carto-panel-in 150ms ease-out; }
 @keyframes carto-panel-in { from { opacity:.35; } to { opacity:1; } }
+
+/* Keep the first paint in the same compact status space as a connected feed. */
+:is(#app,#netgraph-app) #topbar .brand { color:var(--ink-strong); font-weight:720; letter-spacing:-.01em; }
+:is(#app,#netgraph-app) #status { font-variant-numeric:tabular-nums; font-weight:600; }
+:is(#app,#netgraph-app) #status[data-state="loading"] .status-dot {
+  width:11px; height:11px; box-sizing:border-box; background:transparent;
+  border:2px solid var(--divider); border-top-color:var(--focus-ring); border-right-color:var(--focus-ring);
+}
+:is(#app,#netgraph-app) #status[data-state="loading"] .traffic-meter { display:none; }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-motion="reduced"]) :is(#app,#netgraph-app) #status[data-state="loading"] .status-dot {
+    animation:mesh-loading 900ms linear infinite;
+  }
+}
+@keyframes mesh-loading { to { transform:rotate(1turn); } }
+:is(#app,#netgraph-app) #status-counts { display:none; }
+@media (min-width:1080px) and (min-height:540px) and (pointer:fine) {
+  :root:not([data-text-size="large"]) #app #status-counts:not(:empty) {
+    display:inline-block; margin-left:4px; border-left:1px solid var(--divider);
+    padding-left:11px; color:var(--muted); font-size:11px; white-space:nowrap;
+  }
+}
+:is(#app,#netgraph-app) #find-panel input { border-color:var(--panel-border); border-radius:var(--radius-control); }
+:is(#app,#netgraph-app) #find-panel .node-search-result { padding-inline:24px 23px; gap:3px; }
+:is(#app,#netgraph-app) .node-search-result::after {
+  content:""; position:absolute; right:10px; top:calc(50% - 3px);
+  width:6px; height:6px; border:solid var(--muted); border-width:1.5px 1.5px 0 0; transform:rotate(45deg);
+}
+:is(#app,#netgraph-app) #find-panel .node-search-result::before { inset-inline-start:9px; }
+:is(#app,#netgraph-app) .node-search-result[data-role="repeater"]::before { background:var(--ui-kind-advert,var(--focus-ring)); }
+:is(#app,#netgraph-app) .node-search-result[data-role="companion"]::before { background:var(--ui-kind-ack,var(--secondary)); }
+:is(#app,#netgraph-app) .node-search-result[data-role="room_server"]::before { background:var(--ui-kind-control,var(--focus-ring)); }
+:is(#app,#netgraph-app) .node-inspector dl { background:var(--field-bg); grid-template-columns:minmax(0,1fr) minmax(0,1.65fr) minmax(0,1fr); }
+:is(#app,#netgraph-app) .node-inspector :is(dd,.neighbor-row span) { font-variant-numeric:tabular-nums; }
+:is(#app,#netgraph-app) .node-inspector dd { color:var(--ink-strong); overflow-wrap:anywhere; white-space:normal; }
+:root:not([data-text-size="large"]) :is(#app,#netgraph-app) .node-inspector .neighbor-row strong { font-size:13px; }
+:root:not([data-text-size="large"]) :is(#app,#netgraph-app) .node-inspector :is(dd,.neighbor-row span) { font-size:12px; }
+:root:not([data-text-size="large"]) :is(#app,#netgraph-app) .node-inspector :is(h3,dt) { font-size:11px; overflow-wrap:anywhere; }
+:is(#app,#netgraph-app) #fatal:not([hidden]) {
+  display:grid; gap:9px; width:min(350px,calc(100vw - 32px)); max-height:calc(100dvh - 36px);
+  overflow:auto; background:var(--panel-solid); box-shadow:var(--panel-shadow); font-size:13px; line-height:1.45;
+}
+:is(#app,#netgraph-app) #fatal strong { font-size:16px; }
+:is(#app,#netgraph-app) #fatal span { color:var(--ink); }
+:is(#app,#netgraph-app) #fatal a {
+  display:inline-flex; min-height:44px; align-items:center; justify-content:center; font-weight:650;
+  color:var(--ink-strong); text-decoration:none; background:var(--selected); border-radius:var(--radius-control);
+}
+:is(#app,#netgraph-app) #fatal a:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }

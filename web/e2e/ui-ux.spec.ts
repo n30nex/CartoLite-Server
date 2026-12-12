@@ -160,13 +160,13 @@ test('blocked browser storage does not prevent Map, Netgraph, or Labs startup', 
     configurable: true, get() { throw new DOMException('Storage disabled', 'SecurityError'); },
   }));
   await page.goto('/');
-  await expect(page.locator('#status-text')).not.toHaveText('Starting…');
+  await expect(page.locator('#status')).not.toHaveAttribute('data-state', 'loading');
   await expect(page.locator('#fatal')).toBeHidden();
   const hasLabs = await page.locator('#labs-link').count() > 0;
   await page.locator('#layers-summary').click();
   await expect(page.locator('#layers-panel')).toBeVisible();
   await page.goto('/netgraph/');
-  await expect(page.locator('#status-text')).not.toHaveText('Starting…');
+  await expect(page.locator('#status')).not.toHaveAttribute('data-state', 'loading');
   await expect(page.locator('#fatal')).toBeHidden();
   if (hasLabs) {
     await page.goto('/labs/?demo=1');

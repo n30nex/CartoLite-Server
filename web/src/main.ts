@@ -15,6 +15,7 @@ import { attachMapNotice } from './mapNotice';
 import { DEFAULT_DISPLAY, DISPLAY_EVENT, displayPreferences, initializeDisplay, updateDisplay, applyDisplayChrome } from './displayPreferences';
 import './maplibre-base.css';
 import './styles.css';
+import { takeInitialState, cancelInitialState } from './initialState';
 import { fetchState, LiveFeed } from './api';
 import { RouteSonifier, type SoundScene } from './audio';
 import {
@@ -45,6 +46,7 @@ import type { PacketView } from './types';
 const appElement = required<HTMLElement>('app');
 const statusElement = required<HTMLElement>('status');
 const statusText = required<HTMLElement>('status-text');
+const statusCounts = required<HTMLElement>('status-counts');
 const trafficMeter = required<HTMLElement>('traffic-meter');
 const topbar = required<HTMLElement>('topbar');
 const mapElement = required<HTMLElement>('map');
@@ -182,14 +184,15 @@ async function start(): Promise<void> {
   try {
     let configUnavailable = false;
     await loadBasemapConfiguration().catch(() => { configUnavailable = true; });
-    // Construct MapLibre before the state request so the basemap can paint while
-    // the initial snapshot is in flight.
+    // Start in the saved viewport while the network snapshot is in flight.
+    const initialView = loadSavedView(browserStorage(), activeViewClass);
     const liveMap = new LiveMap(
       mapElement,
       required<HTMLElement>('tooltip'),
       required<HTMLElement>('node-inspector-sheet'),
       {
       appearance: uiPreferences,
+      initialView,
       onFocusChange: updateFocusChrome,
       onRouteWindowChange(label) {
         const option = routeWindow.querySelector<HTMLOptionElement>('option[value="auto"]');
@@ -340,6 +343,7 @@ async function start(): Promise<void> {
       input: nodeSearch,
       results: nodeSearchResults,
       metrics: mapElement,
+      ready: () => liveMap.nodesReady,
       search: (query) => liveMap.findNodes(query),
       select(nodeID) {
         pauseLiveFollow();
@@ -354,7 +358,7 @@ async function start(): Promise<void> {
       },
     });
     const refreshSearch = () => { if (!findPanel.hidden) renderNodeSearch(); };
-    liveMap.map.on('load', refreshSearch);
+    liveMap.map.once('style.load', refreshSearch);
     findButton.addEventListener('click', () => {
       const opening = findPanel.hidden;
       findPanel.hidden = !opening;
@@ -404,7 +408,7 @@ async function start(): Promise<void> {
       releaseScreenAwake();
     });
 
-    const initial = await fetchState(startup.signal);
+    const initial = await takeInitialState();
     if (startup.signal.aborted) return;
     const requestedSelection = requestedNode();
     const liveStore = new LiveStore(initial);
@@ -538,8 +542,12 @@ async function start(): Promise<void> {
       const display = activityLabel(liveStore.snapshot, streamConnected);
       if (statusElement.dataset.state !== display.state) statusElement.dataset.state = display.state;
       if (statusText.textContent !== display.text) statusText.textContent = display.text;
-      const title = `${liveStore.snapshot.nodes.length} nodes · ${liveStore.snapshot.routes.length} routes`;
-      if (statusElement.title !== title) statusElement.title = title;
+      const { nodes, routes } = liveStore.snapshot;
+      const title = `${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'} · ${routes.length} ${routes.length === 1 ? 'route' : 'routes'}`;
+      if (statusElement.title !== title) {
+        statusElement.title = title;
+        statusCounts.textContent = title;
+      }
     };
 
     liveStore.subscribe((state, changes) => {
@@ -550,13 +558,12 @@ async function start(): Promise<void> {
     // Either layer installation or the first state response may arrive first.
     if (requestedSelection && initial.nodes.some(node => node.id === requestedSelection)
       && !liveMap.selectNodeByID(requestedSelection, false)) {
-      liveMap.map.once('load', () => {
+      liveMap.map.once('style.load', () => {
         if (!startup.signal.aborted && !liveMap.getSelectedNodeID()) liveMap.selectNodeByID(requestedSelection, false);
       });
     }
-    const savedView = loadSavedView(browserStorage(), activeViewClass);
-    if (savedView) {
-      mapElement.dataset.viewSource = liveMap.restore(savedView.center, savedView.zoom, initial.nodes)
+    if (initialView) {
+      mapElement.dataset.viewSource = liveMap.restore(initialView.center, initialView.zoom, initial.nodes)
         ? 'saved'
         : 'home-no-activity';
     } else {
@@ -676,6 +683,7 @@ async function start(): Promise<void> {
     animator?.destroy();
     sonifier?.destroy();
     mapView?.destroy();
+    cancelInitialState();
     statusElement.dataset.state = 'offline';
     statusText.textContent = 'Unavailable';
     console.warn('CartoLite could not start:', error);
