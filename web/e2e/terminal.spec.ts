@@ -109,6 +109,9 @@ test('Terminal keeps geographic controls, live packets and device display choice
       loaded: map.isSourceLoaded('carto'), visibleWater: map.queryRenderedFeatures({ layers: ['basemap-water'] }).length,
       sourceWater: map.querySourceFeatures('carto', { sourceLayer: 'water' }).length,
       background: map.getPaintProperty('basemap-water','fill-color'),
+      graphicsError: map.getCanvas().getContext('webgl2')?.getError(),
+      grid: map.getContainer().dataset.terminalGridCells,
+      layerOrder: ['basemap-water','terminal-graphics','route-exact-webgl'].map(id => map.getLayersOrder().indexOf(id)),
     }) });
   }));
   await page.goto('/terminal/');

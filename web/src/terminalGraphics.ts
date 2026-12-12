@@ -2,7 +2,7 @@ import type { CustomLayerInterface, Map as LibreMap } from 'maplibre-gl';
 
 const VERTEX = `#version 300 es
 void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}`;
-// One pixel per character in the first pass; screen pixels only sample the font.
+// Classify geography once per character. The screen pass decodes each dot mask.
 const INK = `int ink(vec3 c){
  if(max(c.r,max(c.g,c.b))<26./255.)return 0;
  if(c.b>c.r*1.8&&c.b>c.g*1.6)return 1;
@@ -48,7 +48,7 @@ void main(){
 }`;
 const GLYPHS = `#version 300 es
 precision highp float;precision highp int;
-uniform sampler2D cells;uniform sampler2D glyphs;uniform sampler2D terminal_scene;uniform vec2 grid;uniform vec2 viewport;uniform vec3 colors[12];uniform int mode;uniform float brightness;
+uniform highp sampler2D cells;uniform sampler2D glyphs;uniform sampler2D terminal_scene;uniform vec2 grid;uniform vec2 viewport;uniform vec3 colors[12];uniform int mode;uniform float brightness;
 out vec4 result;
 ${INK}
 void main(){
@@ -61,9 +61,21 @@ void main(){
  vec2 p=gl_FragCoord.xy/viewport*grid;
  vec3 cell=floor(texture(cells,(floor(p)+.5)/grid).rgb*255.+.5);
  vec2 local=clamp(vec2(fract(p.x),1.-fract(p.y)),vec2(.5/24.,.5/40.),vec2(1.-.5/24.,1.-.5/40.));
- vec2 uv=(cell.xy+local)/vec2(16,17);
- float coverage=texture(glyphs,uv).a;
- if(mode==2){int bits[8]=int[8](1,8,2,16,4,32,64,128);int x=int(local.x*2.);int y=int(local.y*4.);coverage=(int(cell.x+cell.y*16.)&bits[y*2+x])!=0?1.:0.;}
+ float coverage;
+ if(mode==1){
+  int glyph=int(cell.x+cell.y*16.);
+  coverage=glyph==0?0.:texture(glyphs,vec2((float(glyph-257)+local.x)*.25,local.y)).a;
+ }else{
+  // Decode the 2x4 Braille cell directly. Default dots and blocks do not
+  // depend on a canvas texture upload during the first map frame.
+  int bits[8]=int[8](1,8,2,16,4,32,64,128);
+  vec2 dotPos=local*vec2(2.,4.);
+  int bit=bits[int(dotPos.y)*2+int(dotPos.x)];
+  bool lit=(int(cell.x+cell.y*16.)&bit)!=0;
+  vec2 pixel=fract(dotPos)*vec2(12.,10.);
+  bool dotInk=pixel.x>=3.&&pixel.x<9.&&pixel.y>=2.&&pixel.y<8.;
+  coverage=lit&&(mode==2||dotInk)?1.:0.;
+ }
  result=vec4(mix(colors[0],colors[int(cell.z)]*brightness,coverage),1);
 }`;
 
@@ -126,13 +138,10 @@ export function terminalGraphics(map: LibreMap, config: () => { columns: number;
   }
   function updateFont(g: WebGL2RenderingContext, font: string) {
     if(atlasFont===font)return;
-    const atlas = document.createElement('canvas'); atlas.width = 384; atlas.height = 680;
+    const atlas = document.createElement('canvas'); atlas.width = 96; atlas.height = 40;
     const ctx = atlas.getContext('2d'); if (!ctx) throw new Error('Terminal font unavailable');
     ctx.font = font; ctx.textBaseline = 'top'; ctx.fillStyle = '#fff'; ctx.textAlign='center';
-    for (let i = 1; i < 256; i++) for (let dot=0;dot<8;dot++) {
-      if (i & [1,8,2,16,4,32,64,128][dot]!) ctx.fillRect((i%16)*24+(dot%2)*12+3,Math.floor(i/16)*40+Math.floor(dot/2)*10+2,6,6);
-    }
-    for (let i=257;i<=260;i++) ctx.fillText(['.','+','#',':'][i-257]!, (i%16)*24+12,Math.floor(i/16)*40,24);
+    ['.','+','#',':'].forEach((glyph, index) => ctx.fillText(glyph, index * 24 + 12, 0, 24));
     g.activeTexture(g.TEXTURE2);g.bindTexture(g.TEXTURE_2D,textures[2]!);
     g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,atlas);
     atlasFont=font;
@@ -153,7 +162,8 @@ export function terminalGraphics(map: LibreMap, config: () => { columns: number;
         if (!programs.length) initialize(g);
         if (!ready(g)) return;
         const options = config(), w = g.drawingBufferWidth, h = g.drawingBufferHeight;
-        updateFont(g,options.font);g.activeTexture(g.TEXTURE0);
+        if (options.mode === 1) updateFont(g, options.font);
+        g.activeTexture(g.TEXTURE0);
         g.bindTexture(g.TEXTURE_2D,textures[0]!);
         if (width !== w || height !== h) { width=w; height=h; g.texImage2D(g.TEXTURE_2D,0,g.RGBA8,w,h,0,g.RGBA,g.UNSIGNED_BYTE,null); }
         // No readPixels, preserved drawing buffer, or CPU geographic copy.
@@ -171,7 +181,8 @@ export function terminalGraphics(map: LibreMap, config: () => { columns: number;
         const a=locations[0]!, b=locations[1]!;
         g.uniform1i(a.terminal_scene!,0); g.uniform2f(a.grid!,columns,rows); g.uniform1i(a.ascii!,Number(options.mode===1)); g.drawArrays(g.TRIANGLES,0,3);
         g.bindFramebuffer(g.FRAMEBUFFER,target); g.viewport(0,0,w,h); g.useProgram(programs[1]!);
-        g.activeTexture(g.TEXTURE2); g.bindTexture(g.TEXTURE_2D,textures[2]!);
+        // GLSL samplers need a complete texture even on unexecuted branches.
+        g.activeTexture(g.TEXTURE2); g.bindTexture(g.TEXTURE_2D, textures[options.mode === 1 ? 2 : 0]!);
         g.uniform1i(b.cells!,1); g.uniform1i(b.glyphs!,2); g.uniform2f(b.grid!,columns,rows); g.uniform2f(b.viewport!,w,h);
         g.uniform1i(b.terminal_scene!,0);g.uniform1i(b.mode!,options.mode);g.uniform1f(b.brightness!,options.brightness);
         if (uploadedPalette !== options.colors) {
@@ -181,6 +192,9 @@ export function terminalGraphics(map: LibreMap, config: () => { columns: number;
         g.drawArrays(g.TRIANGLES,0,3);
         if (metrics.terminalRenderer !== 'webgl2') {
           metrics.terminalRenderer = 'webgl2';
+          // A single follow-up frame also covers tiles which completed while
+          // the first conversion shader was linking on a stationary map.
+          map.triggerRepaint();
         }
         metrics.terminalGridCells=String(columns*rows);
         metrics.terminalDrawing=String(options.mode);metrics.terminalBrightness=String(options.brightness);
