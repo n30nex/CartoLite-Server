@@ -1,5 +1,9 @@
 # CartoLite delivery roadmap
 
+## Performance and interface refresh (0.14.0)
+
+[Release scope and changes](releases/0.14.0.md). Check snapshot recovery, keyboard and mobile navigation, 7,000-route rendering, scene suspension and reconnect ordering during qualification. Compare retained data and interaction latency separately from frame rate.
+
 ## Performance and animation (0.13.2)
 
 [Audit and phased plan](performance-animation-audit-2026-11-06.md): the first package reduces shared GPU allocation, duplicate physics uploads and idle redraws, improves Chronoscope frame scheduling, and makes Netgraph graphics preferences effective. Source and regression checks are implemented; exact Actions qualification and delivery are recorded in versioned release evidence. Follow-up phases cover adaptive quality, mobile recovery and sustained-work profiling.

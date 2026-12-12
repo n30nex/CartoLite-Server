@@ -69,9 +69,15 @@ export class Chronoscope3DRenderer {
   render(state:Readonly<StateV2>,changes:MapChanges|null){
     if(!changes)return;const started=performance.now();
     const changed=changes.reset||changes.nodes?.some(node=>!this.#nodes.has(node.id))||graphTopologyChanged(this.#topology,changes.routes??[],state.routes.length);
+    const rebuildMarkers = changed || changes.nodes?.some(node => {
+      const old = this.#nodes.get(node.id);
+      return !old || old.role !== node.role || old.lat !== node.lat || old.lng !== node.lng;
+    });
     if(changes.reset||this.#nodes.size!==state.nodes.length)this.#nodes=new Map(state.nodes.map(node=>[node.id,node]));else for(const node of changes.nodes??[])this.#nodes.set(node.id,node);
     if(changed){this.#layout=extendNetgraphLayout(this.#layout,state.nodes,state.routes,this.#assignments,true);this.#topology=routeTopology(state.routes);this.frameBounds();}
-    if(changed||changes.nodes?.length)this.updateKnown();this.request();Object.assign(this.stage.dataset,{totalNodes:String(state.nodes.length),totalRoutes:String(state.routes.length),renderApplyMs:String(performance.now()-started),renderState:'idle'});
+    if (rebuildMarkers) this.updateKnown();
+    if (rebuildMarkers || changes.nodes?.some(node => node.id === this.#selected)) this.request();
+    Object.assign(this.stage.dataset,{totalNodes:String(state.nodes.length),totalRoutes:String(state.routes.length),renderApplyMs:String(performance.now()-started),renderState:'idle'});
   }
   setMode(mode:ChronoscopeMode){
     if(this.#mode==='sculpture'&&mode!=='sculpture')this.#sculpturePose={position:this.camera.position.clone(),target:this.controls.target.clone(),zoom:this.camera.zoom,home:this.#homeView,view:this.camera.view?{...this.camera.view}:null};
@@ -99,10 +105,18 @@ export class Chronoscope3DRenderer {
   rotateBy(delta:number,pitch=0){this.#homeView=false;if(this.#mode!=='sculpture')return;const offset=this.camera.position.clone().sub(this.controls.target),spherical=new THREE.Spherical().setFromVector3(offset);spherical.theta+=delta;spherical.phi=Math.max(.03,Math.min(Math.PI-.03,spherical.phi+pitch));this.camera.position.copy(this.controls.target).add(offset.setFromSpherical(spherical));this.controls.update();this.request();}
   freeze(){this.timeline.freeze(performance.now());this.navigate();this.request();this.callbacks.change?.();}
   live(){this.timeline.resume();this.#selectedEvent=null;this.request();this.callbacks.change?.();}
-  clear(){this.timeline.clear();this.#stacks.clear();this.#levels.clear();this.#selectedEvent=null;this.request();this.callbacks.change?.();}
+  clear(){this.timeline.clear();this.#oldest=undefined;this.#stacks.clear();this.#levels.clear();this.#selectedEvent=null;this.request();this.callbacks.change?.();}
   addPacket(packet:PacketView):Observation|undefined{if(document.hidden)return;const record=this.timeline.add(packet,performance.now());if(!this.frozen)this.request();return record;}
-  visibleRecords():readonly Observation[]{return this.timeline.visible(performance.now(),this.#seconds,this.#mode==='sculpture').filter(record=>this.matches(record));}
-  inspectionRecords():readonly Observation[]{const at=this.frameTime;return this.visibleRecords().filter(record=>this.#mode!=='slice'||Math.abs((at-record.started)/1000-this.#slice)<=2);}
+  visibleRecords(): readonly Observation[] {
+    const records = this.timeline.visible(performance.now(), this.#seconds, this.#mode === 'sculpture');
+    return this.#regions ? records.filter(record => this.matches(record)) : records;
+  }
+  inspectionRecords(): readonly Observation[] {
+    const records = this.visibleRecords();
+    if (this.#mode !== 'slice') return records;
+    const at = this.frameTime;
+    return records.filter(record => Math.abs((at - record.started) / 1000 - this.#slice) <= 2);
+  }
   matches(record:Observation){return record.packet.mode==='observer'?this.nodeInRegions(record.packet.observer.id):record.packet.segments.some(segment=>this.nodeInRegions(segment.from.id)&&this.nodeInRegions(segment.to.id));}
   project(coordinates:[number,number]){const node=[...this.#nodes.values()].find(node=>node.lng===coordinates[0]&&node.lat===coordinates[1]);return node?this.projectEndpoint(node):{x:-10000,y:-10000};}
   projectEndpoint(endpoint:EndpointV2){if(!this.nodeInRegions(endpoint.id)||!this.world(endpoint,this.#a))return{x:-10000,y:-10000};return this.screen(this.#a);}
@@ -129,7 +143,28 @@ export class Chronoscope3DRenderer {
   }
   private drop(record:Observation,at:number){if(!record.animate||this.#reduced)return 1;return Math.max(0,Math.min(1,(at-record.started-record.duration)/this.stack(record).fallMs));}
   private packetPoint(record:Observation,node:StackNode,at:number,out:Position3){if(!this.world(node.endpoint,out))return false;if(this.#mode==='sculpture'){const progress=this.drop(record,at),t=progress*progress*(3-2*progress);out.x+=node.dx*t;out.z+=node.dz*t;out.y=NOW+(node.height-NOW)*t;}return true;}
-  private trimStacks(){const retained=new Set(this.timeline.records);if(this.frozen)for(const record of this.timeline.visible(this.frameTime,this.#seconds,true))retained.add(record);for(const[record,stack]of this.#stacks)if(!retained.has(record)){for(const id of stack.nodes.keys()){const level=this.#levels.get(id);if(level&&!--level.refs)this.#levels.delete(id);}this.#stacks.delete(record);}}
+  #oldest?: Observation;
+  #wasFrozen = false;
+  private trimStacks() {
+    // The timeline only evicts a prefix. Orbiting and falling packets do not
+    // change membership, so avoid rebuilding a 1,024-entry set on each frame.
+    const oldest = this.timeline.records[0];
+    if (this.#oldest === oldest && this.#wasFrozen === this.frozen) return;
+    this.#oldest = oldest;
+    this.#wasFrozen = this.frozen;
+    const retained = new Set(this.timeline.records);
+    if (this.frozen) {
+      for (const record of this.timeline.visible(this.frameTime, this.#seconds, true)) retained.add(record);
+    }
+    for (const [record, stack] of this.#stacks) {
+      if (retained.has(record)) continue;
+      for (const id of stack.nodes.keys()) {
+        const level = this.#levels.get(id);
+        if (level && !--level.refs) this.#levels.delete(id);
+      }
+      this.#stacks.delete(record);
+    }
+  }
   private updateKnown(){
     if(this.#known.capacity<this.#nodes.size){this.scene.remove(this.#known.mesh);this.#known.dispose();this.#known=new SculptureDots(2**Math.ceil(Math.log2(Math.max(16,this.#nodes.size))),this.#uniforms);this.scene.add(this.#known.mesh);}
     this.#known.count=0;for(const node of this.#nodes.values()){if(!this.nodeInRegions(node.id)||!this.world(node,this.#a))continue;const selected=node.id===this.#selected;this.#known.add(this.#a,selected?this.#accent:this.#roles.get(node.role)??this.#shadow,selected?1:.24,selected?8:3);}
@@ -212,6 +247,6 @@ export class Chronoscope3DRenderer {
   private contextRestored=()=>{if(this.#disposed)return;this.#lost=false;void this.prepare().then(()=>{if(this.#disposed||this.#lost)return;if(this.#resumeAfterContext)this.timeline.resume();this.updateKnown();this.request();this.callbacks.change?.();}).catch(()=>{this.#lost=true;const fatal=document.getElementById('fatal');if(fatal){fatal.hidden=false;const text=fatal.querySelector('p');if(text)text.textContent='Graphics could not recover. Reload this view, or open Netgraph.';}});};
   destroy(){this.#disposed=true;if(this.#frame)cancelAnimationFrame(this.#frame);if(this.#timer)clearTimeout(this.#timer);this.#resize.disconnect();this.controls.removeEventListener('change',this.request);this.controls.removeEventListener('start',this.manualNavigate);this.controls.dispose();
     this.stage.removeEventListener('pointerdown',this.pointerDown);this.stage.removeEventListener('pointermove',this.pointerMove);this.stage.removeEventListener('pointerup',this.pointerUp);this.stage.removeEventListener('pointercancel',this.pointerCancel);this.stage.removeEventListener('keydown',this.keydown);this.canvas.removeEventListener('webglcontextlost',this.contextLost);this.canvas.removeEventListener('webglcontextrestored',this.contextRestored);window.removeEventListener(DISPLAY_EVENT,this.appearance);document.removeEventListener('visibilitychange',this.visibility);
-    const geometry=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>();this.scene.traverse(object=>{if(object instanceof THREE.Mesh||object instanceof THREE.Points||object instanceof THREE.LineSegments){geometry.add(object.geometry);for(const material of Array.isArray(object.material)?object.material:[object.material])materials.add(material);}});geometry.forEach(item=>item.dispose());materials.forEach(item=>item.dispose());this.gpu.dispose();this.gpu.forceContextLoss();this.timeline.clear();this.#stacks.clear();this.#levels.clear();this.#nodes.clear();
+    const geometry=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>();this.scene.traverse(object=>{if(object instanceof THREE.Mesh||object instanceof THREE.Points||object instanceof THREE.LineSegments){geometry.add(object.geometry);for(const material of Array.isArray(object.material)?object.material:[object.material])materials.add(material);}});geometry.forEach(item=>item.dispose());materials.forEach(item=>item.dispose());this.gpu.dispose();this.gpu.forceContextLoss();this.timeline.clear();this.#oldest=undefined;this.#stacks.clear();this.#levels.clear();this.#nodes.clear();
   }
 }

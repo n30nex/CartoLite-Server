@@ -213,3 +213,9 @@ html:root[data-cinematic] .map-notice { bottom:calc(var(--dock-bottom,12px) + va
 
 /* Error notices retain a semantic state across every interface palette. */
 html:root .glass:is(.fatal,.labs-fatal) { color:var(--danger); border-color:var(--danger); }
+
+/* Match the other touch controls without taking space in the desktop dock. */
+html:root[data-mobile-dock="true"] :is(#terrain-shortcut,#graph-3d-button)::before {
+  content:""; width:16px; height:16px; background:currentColor;
+  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.9' stroke-linejoin='round' d='M12 2 2 7v10l10 5 10-5V7ZM2 7l10 5 10-5M12 12v10'/%3E%3C/svg%3E") center/contain no-repeat;
+}

@@ -289,8 +289,9 @@ async function start(): Promise<void> {
       onStatus(event) {
         liveStore.updateStatus(event.status, event.seq);
       },
-      async recover() {
-        const snapshot = await fetchState();
+      async recover(signal) {
+        const snapshot = await fetchState(signal);
+        if (signal.aborted) return snapshot;
         liveStore.replace(snapshot);
         return snapshot;
       },

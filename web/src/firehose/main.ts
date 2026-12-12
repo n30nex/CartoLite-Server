@@ -53,16 +53,17 @@ function sync(){
  if(required('pile-status').textContent!==text){required('pile-status').textContent=text;required('pile-status').title=text;}
  const touch=coarsePointer.matches;const hint=scenePaused?'Drag to inspect · Resume for new packets':renderer?.mode==='orbit'?(touch?'Drag to orbit · Two fingers pan/zoom':'Drag to orbit · Right-drag to pan · Scroll to zoom'):(touch?'Drag to tilt · Pinch to zoom':'Drag to tilt · Scroll to zoom');if(required('gesture-hint').textContent!==hint)required('gesture-hint').textContent=hint;
  const cap=omitted?`Omitted at detail cap: ${omitted.toLocaleString()}`:'';if(required('capacity-status').textContent!==cap)required('capacity-status').textContent=cap;
- const button=required('pause-button'),label=scenePaused?'Resume':'Pause';if(button.getAttribute('aria-pressed')!==String(scenePaused))button.setAttribute('aria-pressed',String(scenePaused));button.setAttribute('aria-label',scenePaused?'Resume physics and new packets':'Pause physics and new packets');if(button.querySelector('span:last-child')!.textContent!==label)button.querySelector('span:last-child')!.textContent=label;
+ const button=required('pause-button'),label=scenePaused?'Resume':'Pause';if(button.getAttribute('aria-pressed')!==String(scenePaused))button.setAttribute('aria-pressed',String(scenePaused));const action=scenePaused?'Resume physics and new packets':'Pause physics and new packets';if(button.getAttribute('aria-label')!==action)button.setAttribute('aria-label',action);if(button.querySelector('span:last-child')!.textContent!==label)button.querySelector('span:last-child')!.textContent=label;
  const symbol=button.querySelector('.pause-symbol');if(symbol&&symbol.textContent!==(scenePaused?'▶':'Ⅱ'))symbol.textContent=scenePaused?'▶':'Ⅱ';
- stage.dataset.paused=String(scenePaused);stage.dataset.clientOmitted=String(omitted);
- if(store){const activity=activityLabel(store.snapshot,connected);required('status').dataset.state=activity.state;if(required('status-text').textContent!==activity.text)required('status-text').textContent=activity.text;}
+ if(stage.dataset.paused!==String(scenePaused))stage.dataset.paused=String(scenePaused);
+ if(stage.dataset.clientOmitted!==String(omitted))stage.dataset.clientOmitted=String(omitted);
+ if(store){const activity=activityLabel(store.snapshot,connected);if(required('status').dataset.state!==activity.state)required('status').dataset.state=activity.state;if(required('status-text').textContent!==activity.text)required('status-text').textContent=activity.text;}
 }
 function pause(){const value=scenePaused||document.hidden||!renderer?.graphicsReady;if(value!==effectivePause||!ready){effectivePause=value;post({type:'pause',paused:value});}renderer?.setPaused(value);sonifier?.setPaused(value);sync();}
 function resumeMotion(){scenePaused=false;pause();}
 function selectNode(id:string|null){
  selectedNode=id;selectedPacket=null;rememberNode(id);renderer?.highlight([]);if(!id||!store){inspector.hidden=true;return;}
- const nodes=new Map(store.snapshot.nodes.map(n=>[n.id,n]));const model=buildNodeInspectorModel(id,nodes,store.snapshot.routes,trafficNow(),15*60_000);if(!model){inspector.hidden=true;return;}
+ const model=buildNodeInspectorModel(id,store,store.adjacentRoutes(id),trafficNow(),15*60_000);if(!model){inspector.hidden=true;return;}
  replaceInspector(inspector,createNodeInspectorContent(document,model,{windowLabel:'15 min',onClose:()=>selectNode(null),onSelectNeighbor:selectNode}));
  const slots:number[]=[];for(const event of events.values()){if(pachinko){if(event.shape.nodes.includes(id))slots.push(event.slots[0]!);}else event.shape.nodes.forEach((node,i)=>{if(node===id)slots.push(event.slots[i]!);});}renderer?.highlight(slots);
  const p=document.createElement('p');p.className='firehose-selection-note';p.textContent=slots.length?`${slots.length} ${pachinko?'packets involving':'particles from'} this node are in this session's ${pachinko?'machine':'pile'}.`:'No dot from this node is in this session’s pile yet.';inspector.append(p);
@@ -92,13 +93,22 @@ function workerMessage(message:Output){if(disposed)return;
 function fail(message:string){required('fatal-message').textContent=message;required('fatal').hidden=false;required('graphics-notice').hidden=true;required('feed-notice').hidden=true;stage.dataset.renderState='unavailable';dispose();}
 function dispose(){if(disposed)return;disposed=true;if(retryTimer!==undefined)clearTimeout(retryTimer);if(inspectorTimer!==undefined)clearInterval(inspectorTimer);if(hudTimer!==undefined)clearTimeout(hudTimer);feed?.stop();store?.destroy();sonifier?.destroy();post({type:'dispose'});worker?.terminate();renderer?.destroy();events.clear();pending.clear();}
 async function connect(){
- if(connecting||disposed||store)return;connecting=true;
+ if(connecting||disposed||store||document.hidden)return;
+ if(retryTimer!==undefined){clearTimeout(retryTimer);retryTimer=undefined;}
+ connecting=true;
  try{const initial=await fetchState();if(disposed)return;const liveStore=new LiveStore(initial);store=liveStore;required('feed-notice').hidden=true;
-   liveStore.subscribe(()=>{if(!required('find-panel').hidden)refreshSearch();sync();});
+   liveStore.subscribe((_, changes) => {
+     if ((changes?.reset || changes?.nodes?.length) && !required('find-panel').hidden) refreshSearch();
+     if (!changes || changes.reset) sync();
+   });
    refreshSearch=wireNodeSearch({input:required<HTMLInputElement>('node-search'),results:required('node-search-results'),metrics:stage,search:q=>searchNodes(liveStore.snapshot.nodes,q),select:id=>{selectNode(id);closePanels();inspector.querySelector<HTMLButtonElement>('button')?.focus();},dismiss:()=>{closePanels();required('find-button').focus();}});
    feed=new LiveFeed(initial,{onConnection(value){connected=value;required('feed-notice').hidden=value;sync();},onNode:e=>liveStore.upsertNode(e.node,e.seq),
      onPacket(event,replayed){const packet=liveStore.applyPacket(event);if(packet&&!replayed&&!document.hidden)acceptPacket(packet);},onStatus:e=>liveStore.updateStatus(e.status,e.seq),
-     async recover(){const snapshot=await fetchState();if(!disposed)liveStore.replace(snapshot);return snapshot;},onError(){connected=false;required('feed-notice').hidden=false;sync();}});feed.start();
+     async recover(signal) {
+       const snapshot = await fetchState(signal);
+       if (!signal.aborted && !disposed) liveStore.replace(snapshot);
+       return snapshot;
+     },onError(){connected=false;required('feed-notice').hidden=false;sync();}});feed.start();
    if(requestedNode())selectNode(requestedNode());
  }catch{if(!disposed){required('feed-notice').hidden=false;required('status').dataset.state='offline';required('status-text').textContent='Reconnecting';retryTimer=window.setTimeout(()=>{if(!document.hidden)void connect();},5000);}}
  finally{connecting=false;}

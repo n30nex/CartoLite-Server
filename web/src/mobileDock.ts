@@ -1,16 +1,22 @@
-import type { CartoView } from './viewNavigation';
+import { viewIcon, type CartoView } from './viewNavigation';
 
 /** Rehome existing controls on phones; their handlers and saved state stay intact. */
 export function mountMobileDock(controls: HTMLElement, navigation: HTMLElement, view: CartoView): void {
   const compact = matchMedia('(max-width: 900px), (pointer: coarse)');
   const root = document.documentElement;
   const host = document.createElement('div'); host.className = 'view-menu';
-  host.innerHTML = `<button id="view-button" class="control-button" type="button" aria-label="Switch view" aria-controls="view-panel" aria-expanded="false"><span aria-hidden="true">▾</span><span>${view === 'Netgraph' ? 'Graph' : view === 'Terminal' ? 'TTY' : view === 'Chronoscope' ? 'Chrono' : view === 'Firehose' ? 'Hose' : view === 'Pachinko' ? 'Pachi' : view}</span></button><section id="view-panel" class="glass" aria-label="Views and view tools" hidden><header><strong>View</strong><button type="button" aria-label="Close view menu">×</button></header><div class="view-actions"></div></section>`;
+  host.innerHTML = `<button id="view-button" class="control-button" type="button" aria-label="Switch view" aria-controls="view-panel" aria-expanded="false">${viewIcon(view)}<span>${view === 'Netgraph' ? 'Graph' : view === 'Terminal' ? 'TTY' : view === 'Chronoscope' ? 'Chrono' : view === 'Firehose' ? 'Hose' : view === 'Pachinko' ? 'Pachi' : view}</span></button><section id="view-panel" class="glass" aria-label="Views and view tools" hidden><header><strong>Switch view</strong><span class="view-context">${view}</span><button type="button" aria-label="Close view menu">×</button></header><div class="view-actions"></div></section>`;
   controls.prepend(host);
   const button = host.querySelector<HTMLButtonElement>('#view-button')!;
   const panel = host.querySelector<HTMLElement>('#view-panel')!;
   const actions = host.querySelector<HTMLElement>('.view-actions')!;
-  const setOpen = (open: boolean) => { panel.hidden = !open; button.setAttribute('aria-expanded', String(open)); };
+  const setOpen = (open: boolean) => {
+    if (open === !panel.hidden) return;
+    panel.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+    if (open) panel.scrollTop = 0;
+    else for (const group of navigation.querySelectorAll<HTMLDetailsElement>('details[open]')) group.open = false;
+  };
   button.addEventListener('click', () => setOpen(panel.hidden));
   panel.querySelector('header button')!.addEventListener('click', () => { setOpen(false); button.focus(); });
   document.addEventListener('pointerdown', event => { if (!host.contains(event.target as Node)) setOpen(false); });

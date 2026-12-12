@@ -108,6 +108,30 @@ describe('LiveFeed recovery', () => {
     feed.stop();
   });
 
+  it('cancels in-flight recovery on hide and ignores late failures after a new resume', async () => {
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    let reject!: (reason: Error) => void;
+    const recover = vi.fn((_signal: AbortSignal) => Promise.resolve({ ...initial, seq: 51 }))
+      .mockImplementationOnce(() => new Promise<StateV2>((_, fail) => { reject = fail; }));
+    const onError = vi.fn();
+    const feed = new LiveFeed(initial, handlers({ recover, onError }));
+    feed.start();
+    const first = feed.resume();
+    await settle();
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(recover.mock.calls[0]![0].aborted).toBe(true);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await feed.resume();
+    reject(new Error('stale'));
+    await first;
+    expect(onError).not.toHaveBeenCalled();
+    expect(MockEventSource.instances).toHaveLength(2);
+    expect(MockEventSource.instances[1]?.url).toBe('/api/events?bootId=boot-a&after=51');
+    feed.stop();
+  });
+
   it('does not reopen a stream if snapshot recovery finishes while hidden', async () => {
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     let resolve!: (snapshot: StateV2) => void;

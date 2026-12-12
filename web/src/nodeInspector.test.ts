@@ -45,6 +45,12 @@ describe('node inspector model', () => {
 });
 
 describe('node finder', () => {
+  it('keeps the strongest matches when exact labels arrive after the result limit', () => {
+    const nodes = Array.from({ length: 500 }, (_, i) => node(String(i), 'North ' + i, now + i));
+    nodes.push(node('exact', 'North', now - 5000), node('near', 'Near North', now + 900));
+    expect(searchNodes(nodes, 'north', 3).map(result => result.node.id)).toEqual(['exact', '499', '498']);
+  });
+
   it('ranks exact then prefix then contains and keeps duplicate labels distinct', () => {
     const results = searchNodes([
       node('old-exact', 'Maple', now - 10_000),

@@ -24,7 +24,7 @@ export interface NodeSearchResult {
 
 export function buildNodeInspectorModel(
   selectedNodeID: string,
-  nodesByID: ReadonlyMap<string, NodeV2>,
+  nodesByID: Pick<ReadonlyMap<string, NodeV2>, 'get'>,
   adjacentRoutes: readonly RouteV2[],
   now: number,
   maxAge: number,
@@ -68,22 +68,31 @@ export function buildNodeInspectorModel(
   };
 }
 
+const labelOrder = new Intl.Collator(undefined, { sensitivity: 'base' });
+
 export function searchNodes(nodes: Iterable<NodeV2>, rawQuery: string, limit = 8): NodeSearchResult[] {
   const query = rawQuery.trim().toLocaleLowerCase();
-  if (!query || limit <= 0) return [];
+  const count = Math.floor(limit);
+  if (!query || !(count > 0)) return [];
   const results: NodeSearchResult[] = [];
   for (const node of nodes) {
     const label = node.label.trim().toLocaleLowerCase();
     const rank = label === query ? 0 : label.startsWith(query) ? 1 : label.includes(query) ? 2 : null;
     if (rank === null) continue;
-    results.push({ node, rank });
+    // Keep just the best few matches even when every label shares a prefix.
+    let low = 0, high = results.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      const other = results[middle]!;
+      const order = rank - other.rank || other.node.lastSeen - node.lastSeen
+        || labelOrder.compare(node.label, other.node.label) || node.id.localeCompare(other.node.id);
+      if (order < 0) high = middle; else low = middle + 1;
+    }
+    if (low >= count) continue;
+    results.splice(low, 0, { node, rank });
+    if (results.length > count) results.pop();
   }
-  return results.sort((left, right) => (
-    left.rank - right.rank
-    || right.node.lastSeen - left.node.lastSeen
-    || left.node.label.localeCompare(right.node.label, undefined, { sensitivity: 'base' })
-    || left.node.id.localeCompare(right.node.id)
-  )).slice(0, Math.floor(limit));
+  return results;
 }
 
 export function observationTotal(count: number): string {

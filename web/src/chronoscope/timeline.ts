@@ -53,7 +53,11 @@ export class ChronoscopeTimeline {
   }
   visible(now: number, seconds: number, includeSettled = false): readonly Observation[] {
     const at = this.clock(now);
-    return (this.#frozen?.records ?? this.#records).filter(record => at - record.started >= 0 && (includeSettled || at - record.started <= seconds * 1_000));
+    const records = this.#frozen?.records ?? this.#records;
+    // Packet arrival uses the monotonic display clock. A complete sculpture can
+    // often share its bounded sequence without allocating another array.
+    if (includeSettled && (!records.length || records[records.length - 1]!.started <= at)) return records;
+    return records.filter(record => at >= record.started && (includeSettled || at - record.started <= seconds * 1_000));
   }
 }
 

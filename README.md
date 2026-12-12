@@ -1,5 +1,7 @@
 <p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
 
+[What changed in 0.14.0](docs/releases/0.14.0.md) · Press **/** to find a node. Use the view menu to explore the other live scenes.
+
 # CartoLite Server
 
 **A live, visual home for your MeshCore network.**

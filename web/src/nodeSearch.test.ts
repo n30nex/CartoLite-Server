@@ -27,3 +27,25 @@ it('refreshes arriving matches without losing the keyboard subject or replacing 
   input.value = 'Alpha'; input.dispatchEvent(new Event('input'));
   expect(input.hasAttribute('aria-activedescendant')).toBe(false);
 });
+
+it('restores a cached selection after closing Find and skips blank queries', () => {
+  document.body.innerHTML = '<input id="query"><div id="results"></div>';
+  const input = document.querySelector('input')!, results = document.querySelector('div')!;
+  const search = vi.fn(() => searchNodes([{ id: 'a', label: 'North <Lake>', lastSeen: 1,
+    lat: 45, lng: -80, role: 'repeater', observer: false }], 'lake'));
+  const render = wireNodeSearch({ input, results, metrics: results, search, select: vi.fn(), dismiss: vi.fn() });
+  render();
+  expect(search).not.toHaveBeenCalled();
+  input.value = 'lake';
+  render();
+  const row = results.querySelector('button')!;
+  row.scrollIntoView = vi.fn();
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+  input.setAttribute('aria-expanded', 'false');
+  input.removeAttribute('aria-activedescendant');
+  render();
+  expect(input.getAttribute('aria-expanded')).toBe('true');
+  expect(input.getAttribute('aria-activedescendant')).toBe(row.id);
+  expect(row.querySelector('mark')?.textContent).toBe('Lake');
+  expect(row.querySelector('strong')?.textContent).toBe('North <Lake>');
+});

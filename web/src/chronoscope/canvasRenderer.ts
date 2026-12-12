@@ -72,7 +72,11 @@ export class ChronoscopeCanvasRenderer {
     if (!changes) return;
     const started = performance.now();
     const changed = changes.reset || changes.nodes?.some(n => !this.#nodes.has(n.id)) || graphTopologyChanged(this.#topology, changes.routes ?? [], state.routes.length);
-    this.#nodes = new Map(state.nodes.map(n => [n.id, n]));
+    if (changes.reset || this.#nodes.size !== state.nodes.length) {
+      this.#nodes = new Map(state.nodes.map(n => [n.id, n]));
+    } else {
+      for (const node of changes.nodes ?? []) this.#nodes.set(node.id, node);
+    }
     if (changed) {
       this.#layout = extendNetgraphLayout(this.#layout, state.nodes, state.routes, this.#assignments, true);
       this.#topology = routeTopology(state.routes); this.reproject();
@@ -110,10 +114,11 @@ export class ChronoscopeCanvasRenderer {
     if (document.hidden) return;
     const record = this.timeline.add(packet, performance.now()); if (!this.frozen) this.request(); return record;
   }
-  visibleRecords(): readonly Observation[] { return this.timeline.visible(performance.now(), this.#seconds).filter(r => this.matches(r)); }
+  visibleRecords(): readonly Observation[] { const records = this.timeline.visible(performance.now(), this.#seconds); return this.#regions ? records.filter(r => this.matches(r)) : records; }
   inspectionRecords(): readonly Observation[] {
     const at=this.frameTime;
-    return this.visibleRecords().filter(record=>this.#mode!=='slice'||Math.abs((at-record.started)/1_000-this.#slice)<=2);
+    const records = this.visibleRecords();
+    return this.#mode !== 'slice' ? records : records.filter(record => Math.abs((at-record.started)/1_000-this.#slice)<=2);
   }
   matches(record: Observation): boolean {
     const packet = record.packet;

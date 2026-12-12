@@ -113,7 +113,7 @@ func (s *Server) state(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(s.engine.StateJSON())
+	_, _ = s.engine.WriteStateJSON(w)
 }
 
 func (s *Server) scopes(w http.ResponseWriter, _ *http.Request) {
@@ -165,6 +165,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	subscription.replay = nil // Release replay data while this connection stays open.
 	keepalive := time.NewTicker(15 * time.Second)
 	defer keepalive.Stop()
 	for {

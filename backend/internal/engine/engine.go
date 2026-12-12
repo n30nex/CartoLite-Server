@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"os"
@@ -252,6 +253,13 @@ func (e *Engine) Run(ctx context.Context) {
 }
 
 func (e *Engine) Wait() { <-e.done }
+
+// WriteStateJSON streams an immutable published snapshot. A concurrent refresh
+// swaps the backing slice, so readers can finish without copying or locking.
+func (e *Engine) WriteStateJSON(w io.Writer) (int, error) {
+	value, _ := e.snapshot.Load().([]byte)
+	return w.Write(value)
+}
 
 func (e *Engine) StateJSON() []byte {
 	value, _ := e.snapshot.Load().([]byte)
