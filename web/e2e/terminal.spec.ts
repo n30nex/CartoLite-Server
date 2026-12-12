@@ -104,7 +104,16 @@ test('Terminal keeps geographic controls, live packets and device display choice
   const map = page.locator('#map'), grid = page.locator('#terminal-map');
   await expect(map).toHaveAttribute('data-render-state', 'idle', { timeout: 10000 });
   await expect(map).toHaveAttribute('data-terminal-renderer','webgl2');
-  await expect.poll(() => blueGlyphPixels(page)).toBeGreaterThan(100);
+  try { await expect.poll(() => blueGlyphPixels(page)).toBeGreaterThan(100); }
+  catch (error) {
+    console.log('First Terminal frame', await map.evaluate(element => ({
+      renderer: element.dataset.terminalRenderer, samples: element.dataset.terminalSamples,
+      glyphs: document.querySelector('#terminal-map')?.getAttribute('data-labels'),
+      geography: performance.getEntriesByType('resource').filter(entry => entry.name.includes('/fixture/')).length,
+      elapsed: Math.round(performance.now()),
+    })));
+    throw error;
+  }
   await expect.poll(async () => Number(await grid.getAttribute('data-labels'))).toBeGreaterThan(0);
   await expect(page.locator('.dock-views [aria-current="page"]')).toHaveText('Terminal');
   await expect(page.locator('#fatal')).toBeHidden();

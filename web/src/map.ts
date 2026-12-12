@@ -1,3 +1,4 @@
+import { installStationIcons } from './stationIcons';
 import { trafficNow } from './clock';
 import { followViewport } from './cinematicChrome';
 import { prefersReducedMotion as displayReducedMotion } from './displayPreferences';
@@ -52,7 +53,7 @@ import type { EndpointV2, NodeV2, PacketView, RouteV2, StateV2 } from './types';
 
 // Worker responses cache their own CSP. Refresh that cache when providers change,
 // even if the bundled worker bytes (and their content hash) stay identical.
-maplibregl.setWorkerUrl(`${workerURL}?policy=openfreemap-v1`);
+maplibregl.setWorkerUrl(`${workerURL}?policy=mapzen-v2`);
 
 export const DEFAULT_CENTER: [number, number] = [0, 20];
 export const DEFAULT_ZOOM = 1.4;
@@ -75,9 +76,10 @@ const EMPTY_LINES: FeatureCollection<LineString> = { type: 'FeatureCollection', 
 const ACTIVITY_HEAT_SOURCE_ID = 'activity-heat-source';
 const NODE_SOURCE_ID = 'nodes';
 const NODE_CLUSTER_SOURCE_ID = 'node-clusters';
-const TERRAIN_SOURCE_ID = 'mapterhorn-dem';
-const HILLSHADE_SOURCE_ID = 'mapterhorn-hillshade-dem';
-const TERRAIN_TILEJSON_URL = 'https://tiles.mapterhorn.com/tilejson.json';
+const TERRAIN_SOURCE_ID = 'mapzen-dem';
+const HILLSHADE_SOURCE_ID = 'mapzen-hillshade-dem';
+const TERRAIN_TILES = 'https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png';
+const TERRAIN_CREDIT = 'Terrain <a href="https://registry.opendata.aws/terrain-tiles/">Mapzen</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Sources</a> · <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence – Canada</a>';
 const ROUTE_DETAIL_SOURCE_ID = 'route-details';
 const ROUTE_FOCUS_SOURCE_ID = 'route-focus';
 const FOLLOW_SOURCE_ID = 'live-follow-activity';
@@ -99,7 +101,10 @@ export const ROUTE_VISUAL_LAYER_IDS = [
   ...ROUTE_REGIONAL_LAYER_IDS
 ] as const;
 export const CLUSTER_HIGHLIGHT_LAYER_ID = 'cluster-highlight';
-export const CLUSTER_LAYER_IDS = ['clusters-glow', 'clusters', CLUSTER_HIGHLIGHT_LAYER_ID, 'cluster-count'] as const;
+const SINGLE_STATION = 'station-single';
+const SINGLE_HIT = 'station-single-hit';
+const STATION_ICONS = 'station-roles';
+export const CLUSTER_LAYER_IDS = [SINGLE_STATION, SINGLE_HIT, 'clusters-glow', 'clusters', CLUSTER_HIGHLIGHT_LAYER_ID, 'cluster-count'] as const;
 const NODE_GLOW_LAYER_ID = 'nodes-glow';
 const NODE_LAYER_ID = 'nodes';
 const NODE_CORE_LAYER_ID = 'node-core';
@@ -412,6 +417,12 @@ export class LiveMap {
     this.#rebuildAllRoutes = true;
     this.#dirtyRouteIDs.clear();
     this.#hydrateRouteSource(now);
+    if (this.#hillshadeVisible && !this.#terrainLayersReady) {
+      // Let the network sources claim the first render and worker tasks.
+      this.map.once('render', () => {
+        if (!this.#destroyed && this.#layersReady && this.#hillshadeVisible) this.#ensureTerrainLayers();
+      });
+    }
 
     this.#heatDataDirty = true;
     if (this.#heatmapVisible) this.#refreshHeatSource(now);
@@ -796,8 +807,9 @@ export class LiveMap {
     if (this.map.getLayer(HILLSHADE_LAYER_ID)) {
       this.map.setPaintProperty(HILLSHADE_LAYER_ID, 'hillshade-exaggeration', this.#hillshadeStrength());
       const light = this.#lightScene();
-      this.map.setPaintProperty(HILLSHADE_LAYER_ID, 'hillshade-shadow-color', light ? 'rgba(47, 64, 61, 0.55)' : 'rgba(2, 9, 18, 0.86)');
-      this.map.setPaintProperty(HILLSHADE_LAYER_ID, 'hillshade-highlight-color', light ? 'rgba(255, 255, 244, 0.6)' : 'rgba(177, 211, 175, 0.64)');
+      this.map.setPaintProperty(HILLSHADE_LAYER_ID, 'hillshade-accent-color', light ? 'rgba(47, 86, 75, 0.36)' : 'rgba(85, 80, 155, 0.44)');
+      this.map.setPaintProperty(HILLSHADE_LAYER_ID, 'hillshade-shadow-color', light ? 'rgba(47, 64, 61, 0.55)' : 'rgba(5, 5, 18, 0.86)');
+      this.map.setPaintProperty(HILLSHADE_LAYER_ID, 'hillshade-highlight-color', light ? 'rgba(255, 255, 244, 0.6)' : 'rgba(171, 180, 242, 0.54)');
     }
     if (this.#scopeSettings.enabled && (force || previous.basemap !== preferences.basemap)) this.#refreshScopeNodes();
     this.markRendering();
@@ -864,7 +876,7 @@ export class LiveMap {
     const before = style.layers[last + 1]?.id;
     const source = style.sources[NODE_CLUSTER_SOURCE_ID] as GeoJSONSourceSpecification;
     // MapLibre has no public setter for clusterProperties. Recreate only this
-    // source and its four layers on an explicit toggle, leaving every other
+    // source and its layers on an explicit toggle, leaving every other
     // source, the feed, selection and camera in place. Disabled startup keeps
     // the original clustering path with no custom expression compilation.
     for (const layer of layers) this.map.removeLayer(layer.id);
@@ -1061,7 +1073,7 @@ export class LiveMap {
 
   #hillshadeStrength(): ExpressionSpecification {
     const strength = this.#appearance.relief;
-    return ['interpolate', ['linear'], ['zoom'], 3, strength * 0.8, 10, strength * 0.85, 14, strength * 0.42, 18, strength * 0.28];
+    return ['interpolate', ['linear'], ['zoom'], 2, strength * .55, 6, strength * .88, 10, strength * .78, 14, strength * .36, 18, strength * .2];
   }
 
   setRouteWindow(window: RouteWindow): void {
@@ -1113,17 +1125,18 @@ export class LiveMap {
       if (this.map.getSource(source)) continue;
       this.map.addSource(source, {
         type: 'raster-dem',
-        url: TERRAIN_TILEJSON_URL,
-        tileSize: 512,
+        tiles: [TERRAIN_TILES],
+        tileSize: 256,
         // Terrain must not overzoom the lower-resolution vector/GeoJSON
         // overlays. Hillshade can independently use the provider's finer data.
         maxzoom: source === TERRAIN_SOURCE_ID ? 12 : 14,
         encoding: 'terrarium',
-        attribution: 'Terrain &copy; <a href="https://mapterhorn.com/attribution">Mapterhorn</a>'
+        attribution: TERRAIN_CREDIT
       });
     }
     if (!this.map.getLayer(HILLSHADE_LAYER_ID)) {
-      const before = this.map.getLayer('basemap-country-boundary') ? 'basemap-country-boundary' : undefined;
+      // Draw water over relief to keep bathymetry from washing out coastal links.
+      const before = this.map.getLayer('basemap-water') ? 'basemap-water' : undefined;
       this.map.addLayer({
         id: HILLSHADE_LAYER_ID,
         type: 'hillshade',
@@ -1135,9 +1148,9 @@ export class LiveMap {
           'hillshade-illumination-direction': [270, 315, 0, 45],
           'hillshade-illumination-altitude': [35, 35, 35, 35],
           'hillshade-exaggeration': this.#hillshadeStrength(),
-          'hillshade-shadow-color': !this.#lightScene() ? 'rgba(2, 9, 18, 0.86)' : 'rgba(47, 64, 61, 0.55)',
-          'hillshade-highlight-color': !this.#lightScene() ? 'rgba(177, 211, 175, 0.64)' : 'rgba(255, 255, 244, 0.6)',
-          'hillshade-accent-color': 'rgba(47, 86, 75, 0.54)'
+          'hillshade-shadow-color': !this.#lightScene() ? 'rgba(5, 5, 18, 0.86)' : 'rgba(47, 64, 61, 0.55)',
+          'hillshade-highlight-color': !this.#lightScene() ? 'rgba(171, 180, 242, 0.54)' : 'rgba(255, 255, 244, 0.6)',
+          'hillshade-accent-color': this.#lightScene() ? 'rgba(47, 86, 75, 0.36)' : 'rgba(85, 80, 155, 0.44)'
         }
       }, before);
     }
@@ -1248,7 +1261,7 @@ export class LiveMap {
   }
 
   #installLayers(): void {
-    if (this.#hillshadeVisible || this.#terrain3D) this.#ensureTerrainLayers();
+    if (this.#terrain3D) this.#ensureTerrainLayers();
     this.map.addSource(ACTIVITY_HEAT_SOURCE_ID, { type: 'geojson', data: EMPTY_POINTS, maxzoom: 14 });
     PACKET_KINDS.forEach((kind, index) => this.map.addLayer({
       id: HEATMAP_LAYER_IDS[index]!,
@@ -1350,6 +1363,23 @@ export class LiveMap {
       maxzoom: 14
     });
     this.map.addSource(NODE_SOURCE_ID, { type: 'geojson', data: EMPTY_POINTS, maxzoom: 16 });
+    // Supercluster also returns isolated features with no point_count.
+    // They need their own low-zoom marks and touch targets until detail takes over.
+    this.map.addLayer({
+      id: SINGLE_STATION, type: 'circle', source: NODE_CLUSTER_SOURCE_ID,
+      maxzoom: DETAIL_ZOOM - .15, filter: NODE_BASE_FILTER,
+      paint: {
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 2.7, 6, 4.2, DETAIL_ZOOM, 5],
+        'circle-color': ['get', 'color'], 'circle-opacity': nodeOpacity(false, []),
+        'circle-stroke-color': ['case', ['get', 'observer'], '#f5cf76', '#d2e0ef'],
+        'circle-stroke-width': 1.15,
+      },
+    });
+    this.map.addLayer({
+      id: SINGLE_HIT, type: 'circle', source: NODE_CLUSTER_SOURCE_ID,
+      maxzoom: DETAIL_ZOOM - .15, filter: NODE_BASE_FILTER,
+      paint: { 'circle-radius': 14, 'circle-color': '#ffffff', 'circle-opacity': .001 },
+    });
     this.map.addLayer({
       id: 'clusters-glow',
       type: 'circle',
@@ -1357,8 +1387,8 @@ export class LiveMap {
       maxzoom: DETAIL_ZOOM,
       filter: ['has', 'point_count'],
       paint: {
-        'circle-color': '#32c8bb',
-        'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 13, 20, 18, 100, 23, 500, 28],
+        'circle-color': '#728fff',
+        'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 15, 20, 19, 100, 24, 500, 30],
         'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3, 0.1, 5.5, 0.18, DETAIL_ZOOM, 0.04],
         'circle-blur': 0.64
       }
@@ -1370,10 +1400,10 @@ export class LiveMap {
       maxzoom: DETAIL_ZOOM,
       filter: ['has', 'point_count'],
       paint: {
-        'circle-color': '#08272c',
-        'circle-stroke-color': '#48d5c7',
-        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3, 0.8, DETAIL_ZOOM, 1.35],
-        'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 8, 20, 11, 100, 14.5, 500, 18],
+        'circle-color': ['step', ['get', 'point_count'], '#292f58', 12, '#363e77', 50, '#464b94', 200, '#564a9c'],
+        'circle-stroke-color': '#92aaff',
+        'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3, 1.25, DETAIL_ZOOM, 1.65],
+        'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 10, 20, 13, 100, 16, 500, 20],
         'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3, 0.84, 6.2, 0.98, DETAIL_ZOOM, 0.5]
       }
     });
@@ -1401,7 +1431,8 @@ export class LiveMap {
       layout: {
         'text-field': ['get', 'point_count_abbreviated'],
         'text-font': basemapFontStack(),
-        'text-size': ['interpolate', ['linear'], ['zoom'], 3, 8.5, DETAIL_ZOOM, 10.5]
+        'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, DETAIL_ZOOM, 12.5],
+        'text-allow-overlap': true, 'text-ignore-placement': true
       },
       paint: {
         'text-color': '#e5fffc',
@@ -1475,7 +1506,7 @@ export class LiveMap {
         'circle-sort-key': ['-', 100, ['get', 'labelPriority']]
       },
       paint: {
-        'circle-radius': ['interpolate', ['linear'], ['zoom'], DETAIL_ZOOM, 3.6, 9, 4.6, 12, 6.4, 16, 7.6],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], DETAIL_ZOOM, 4.1, 9, 5.1, 10, 7.65, 13, 10.1, 17, 12],
         'circle-color': ['get', 'color'],
         'circle-stroke-color': ['case', ['get', 'observer'], '#f5cf76', '#bce9e5'],
         'circle-stroke-width': ['case', ['get', 'observer'], 1.6, 0.9],
@@ -1497,6 +1528,21 @@ export class LiveMap {
         'circle-opacity': nodeCoreOpacity(false, [])
       }
     });
+    if (!document.documentElement.hasAttribute('data-terminal')) {
+      installStationIcons(this.map);
+      this.map.addLayer({
+        id: STATION_ICONS, type: 'symbol', source: NODE_SOURCE_ID, minzoom: 10,
+        filter: NODE_BASE_FILTER,
+        layout: {
+          'icon-image': ['concat', 'station-', ['get', 'role']],
+          'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .51, 13, .69, 17, .84],
+          'icon-allow-overlap': true, 'icon-ignore-placement': true,
+          'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
+          'symbol-sort-key': ['-', 100, ['get', 'labelPriority']],
+        },
+        paint: { 'icon-opacity': nodeOpacity(false, []) },
+      });
+    }
     this.map.addLayer({
       id: NODE_LABEL_LAYER_ID,
       type: 'symbol',
@@ -1508,7 +1554,7 @@ export class LiveMap {
         'text-font': basemapFontStack(),
         'text-size': ['interpolate', ['linear'], ['zoom'], DETAIL_ZOOM, 8.6, 9, 9.8, 12, 11.2, 16, 12.4],
         'text-variable-anchor': ['top', 'bottom', 'left', 'right'],
-        'text-radial-offset': 0.82,
+        'text-radial-offset': 1.08,
         'text-justify': 'auto',
         'text-padding': 3,
         'text-max-width': 12,
@@ -1545,6 +1591,10 @@ export class LiveMap {
     this.#applyFocusState();
     applyClusterVisibility(this.map, this.#clustersVisible);
 
+    this.map.on('mousemove', SINGLE_HIT, event => this.#showNodeTooltip(event));
+    this.map.on('mouseleave', SINGLE_HIT, () => {
+      if (this.#tooltip.dataset.kind === 'node') this.#hideTooltip();
+    });
     this.map.on('mousemove', NODE_HIT_LAYER_ID, (event) => this.#showNodeTooltip(event));
     this.map.on('mouseleave', NODE_HIT_LAYER_ID, () => {
       // Touch browsers can synthesize this after a route tap. Do not let a
@@ -1572,7 +1622,7 @@ export class LiveMap {
       this.#clearRouteInspection();
       if (this.#clusterFlashTimer === undefined) this.#setHighlightedCluster(null);
     });
-    for (const layer of [NODE_HIT_LAYER_ID, 'clusters']) {
+    for (const layer of [NODE_HIT_LAYER_ID, SINGLE_HIT, 'clusters']) {
       this.map.on('mouseenter', layer, () => { this.map.getCanvas().style.cursor = 'pointer'; });
       this.map.on('mouseleave', layer, () => { this.map.getCanvas().style.cursor = ''; });
     }
@@ -1652,7 +1702,7 @@ export class LiveMap {
   }
 
   #handleMapClick(event: MapMouseEvent): void {
-    if (this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID] }).length > 0) {
+    if (this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID, SINGLE_HIT] }).length > 0) {
       this.#selectNode(event);
       return;
     }
@@ -1666,7 +1716,7 @@ export class LiveMap {
   }
 
   #selectNode(event: MapMouseEvent): void {
-    const feature = this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID] })[0];
+    const feature = this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID, SINGLE_HIT] })[0];
     if (!feature) return;
     const nodeID = String(feature.properties?.id ?? feature.id ?? '');
     if (!nodeID) return;
@@ -1731,7 +1781,7 @@ export class LiveMap {
   }
 
   #showNodeTooltip(event: MapMouseEvent): void {
-    const feature = this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID] })[0];
+    const feature = this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID, SINGLE_HIT] })[0];
     if (!feature) return;
     const properties = feature.properties ?? {};
     const role = String(properties.role ?? 'unknown').replace('_', ' ');
@@ -1746,7 +1796,7 @@ export class LiveMap {
 
   #showRouteTooltip(event: MapMouseEvent, pin = false): boolean {
     if (!this.routesVisible || !this.#selectedNodeID) return false;
-    if (this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID] }).length > 0) return false;
+    if (this.map.queryRenderedFeatures(event.point, { layers: [NODE_HIT_LAYER_ID, SINGLE_HIT] }).length > 0) return false;
     const feature = this.map.queryRenderedFeatures(event.point, { layers: [ROUTE_HIT_LAYER_ID] })
       .find((candidate) => this.#isSelectedRouteInspectable(String(candidate.properties?.id ?? candidate.id ?? '')));
     const terrainRouteID = this.#historicalRouteLayer.pick(event.point, (id) => this.#isSelectedRouteInspectable(id));
@@ -2040,6 +2090,7 @@ export class LiveMap {
         return;
       }
       this.#layersReady=true;
+      if (this.map.getLayer(STATION_ICONS)) installStationIcons(this.map);
       if (this.map.getLayer(ROUTE_WEBGL_LAYER_ID)) this.map.removeLayer(ROUTE_WEBGL_LAYER_ID);
       const layer = new HistoricalRouteLayer();
       layer.setOpacity(this.#appearance.routeOpacity);
@@ -2192,6 +2243,12 @@ export function applyNodeFocus(
   if (map.getLayer(NODE_LAYER_ID)) {
     map.setPaintProperty(NODE_LAYER_ID, 'circle-opacity', nodeOpacity(selectedNodeID !== null, focusIDs));
     applied = true;
+  }
+  if (map.getLayer(SINGLE_STATION)) {
+    map.setPaintProperty(SINGLE_STATION, 'circle-opacity', nodeOpacity(selectedNodeID !== null, focusIDs));
+  }
+  if (map.getLayer(STATION_ICONS)) {
+    map.setPaintProperty(STATION_ICONS, 'icon-opacity', nodeOpacity(selectedNodeID !== null, focusIDs));
   }
   if (map.getLayer(NODE_CORE_LAYER_ID)) {
     map.setPaintProperty(NODE_CORE_LAYER_ID, 'circle-opacity', nodeCoreOpacity(selectedNodeID !== null, focusIDs));

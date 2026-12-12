@@ -159,7 +159,7 @@ test('Chronoscope retains 7000 links and bounds live geometry without fetching a
   const state:StateV2={schemaVersion:2,bootId:'visual-fixture',seq:0,serverTime:now,status:{feed:'connected',activity:'active',dropped:0,version:'test',gitSha:'synthetic'},map:{center:[-80,43],zoom:8},nodes,routes:Array.from({length:7000},(_,i)=>({id:`r${i}`,fromId:`n${i%4000}`,toId:`n${(i+1)%4000}`,packetCount:1,lastHeard:now,intensity:1,lastKind:'Text',traffic:1}))};
   await page.route('**/api/state',route=>route.fulfill({json:state}));
   await page.addInitScript(()=>window.addEventListener('cartolite-chronoscope-ready',event=>{(window as any).__chrono=(event as CustomEvent).detail.scene;}));
-  const mapRequests:string[]=[];page.on('request',r=>{if(/maplibre|tiles\.openfreemap|basemaps\.cartocdn|tiles\.mapterhorn/.test(r.url()))mapRequests.push(r.url());});
+  const mapRequests:string[]=[];page.on('request',r=>{if(/maplibre|tiles\.openfreemap|basemaps\.cartocdn|elevation-tiles-prod/.test(r.url()))mapRequests.push(r.url());});
   await page.goto('/chronoscope/');await expect(page.locator('html')).toHaveAttribute('data-fixture-stream','ready');
   await expect(page.locator('#chronoscope-stage')).toHaveAttribute('data-total-routes','7000');
   expect(Number(await page.locator('#chronoscope-stage').getAttribute('data-render-apply-ms'))).toBeLessThan(2000);

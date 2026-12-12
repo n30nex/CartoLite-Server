@@ -112,3 +112,54 @@ test.describe('@first-paint', () => {
     expect(configs).toBe(path === '/terminal/' ? 1 : 0);
   });
 });
+
+test('@first-paint keeps lone stations selectable next to grouped nodes', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'full-size overview');
+  const state = await visualFixture(page, 5, false, 'clusters');
+  state.nodes[2]!.lng -= 4;
+  await page.addInitScript(() => {
+    window.addEventListener('cartolite-map-ready', e => {
+      const map = (e as CustomEvent).detail.view.map;
+      Object.assign(window, { stations: () => {
+        const layer = 'station-single';
+        if (!map.getLayer(layer)) return null;
+        const feature = map.queryRenderedFeatures({ layers: [layer] }).find((f: {properties: {id: string}}) => f.properties.id === 'visual-c');
+        if (!feature || !map.queryRenderedFeatures({ layers: ['clusters'] }).length) return null;
+        const { x, y } = map.project(feature.geometry.coordinates);
+        return { x, y };
+      } });
+    }, { once: true });
+  });
+  await page.goto('/');
+  const lone = () => page.evaluate(() => (window as unknown as { stations?: () => { x:number; y:number } | null }).stations?.() ?? null);
+  await expect.poll(lone).not.toBeNull();
+  const point = (await lone())!;
+  await page.mouse.click(point.x, point.y);
+  await expect(page.locator('#map')).toHaveAttribute('data-selected-node-id', 'visual-c');
+});
+
+test('@first-paint uses local role icons and keyless Mapzen relief at street scale', async ({ page }, info) => {
+  const state = await visualFixture(page, 11, true, 'default');
+  state.nodes[1]!.role = 'companion';
+  state.nodes[2]!.role = 'room_server';
+  const terrain: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.hostname === 'elevation-tiles-prod.s3.amazonaws.com') terrain.push(url.pathname + url.search);
+  });
+  await page.addInitScript(() => {
+    window.addEventListener('cartolite-map-ready', e => {
+      const map = (e as CustomEvent).detail.view.map;
+      Object.assign(window, { icons: () => map.getLayer('station-roles') &&
+        map.queryRenderedFeatures({ layers: ['station-roles'] }).length > 0 &&
+        ['repeater','companion','room_server','sensor'].every(role => map.hasImage('station-' + role)) });
+    }, { once: true });
+  });
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { icons?: () => boolean }).icons?.()), { timeout: 15000 }).toBe(true);
+  await expect.poll(() => terrain.length).toBeGreaterThan(0);
+  expect(terrain.every(path => /^\/terrarium\/\d+\/\d+\/\d+\.png$/.test(path))).toBe(true);
+  await expect(page.locator('#hillshade-button')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#terrain-button')).toHaveAttribute('aria-pressed', 'false');
+  await page.screenshot({ path: info.outputPath('map-stations.png') });
+});

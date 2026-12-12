@@ -165,10 +165,7 @@ async function installFixture(page: Page): Promise<{ count: number }> {
   }, state.map);
   const tiles = { count: 0 };
   const images = new Map<string, Buffer>();
-  await page.route('https://tiles.mapterhorn.com/tilejson.json', (route) => route.fulfill({ headers: { 'access-control-allow-origin': '*' }, json: {
-    tilejson: '3.0.0', tiles: ['https://tiles.mapterhorn.com/synthetic/{z}/{x}/{y}.png'], minzoom: 0, maxzoom: 11, attribution: 'Synthetic relief fixture',
-  } }));
-  await page.route('https://tiles.mapterhorn.com/synthetic/**', async (route) => {
+  await page.route('https://elevation-tiles-prod.s3.amazonaws.com/terrarium/**', async (route) => {
     const match = /\/(\d+)\/(\d+)\/(\d+)\.png$/.exec(route.request().url())!;
     const key = match[0];
     const png = images.get(key) ?? terrainTile(Number(match[1]), Number(match[2]), Number(match[3]));
@@ -182,7 +179,7 @@ async function installFixture(page: Page): Promise<{ count: number }> {
 // A dependency-free PNG fixture, generated in the Actions test process so tile
 // creation never competes with the browser's terrain rendering or GPU readback.
 function terrainTile(z: number, x: number, y: number): Buffer {
-  const size = 512;
+  const size = 256;
   const pixels = Buffer.alloc((size * 4 + 1) * size);
   for (let row = 0; row < size; row += 1) {
     const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + (row + 0.5) / size) / 2 ** z))) * 180 / Math.PI;

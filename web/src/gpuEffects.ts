@@ -20,13 +20,22 @@ in vec2 vUV; in vec4 vColor; flat in int vShape;
 out vec4 result;
 void main() {
  float d=length(vUV);
+ // A tapered luminous spine and a soft rim share a single trail quad.
  if(vShape==3) d=abs(vUV.y);
  if(vShape==4) d=abs(vUV.x)+abs(vUV.y);
  if(vShape==5) d=max(abs(vUV.x)*.55,abs(vUV.y));
  float aa=max(fwidth(d),.015);
  float alpha=1.-smoothstep(1.-aa,1.,d);
  if(vShape==1) alpha=exp(-4.*d*d)*(1.-smoothstep(.75,1.,d));
- if(vShape==2) alpha=(1.-smoothstep(.12,.12+aa,abs(d-.78)));
+ if(vShape==2) {
+   float edge=abs(d-.84);
+   alpha=1.-smoothstep(.055,.055+aa,edge);
+   alpha=max(alpha,.24*(1.-smoothstep(.04,.28,edge)));
+ }
+ if(vShape==3) {
+   float core=1.-smoothstep(.22,.26+aa,d);
+   alpha=max(core,.42*(1.-smoothstep(.25,1.,d)));
+ }
  result=vec4(vColor.rgb, vColor.a*alpha);
 }`;
 
@@ -108,22 +117,33 @@ export class GPUEffects {
   packet(points: readonly SurfacePoint[], head: SurfacePoint, color: string, signature: PacketSignature, emphasis = 1): boolean {
     if (!this.ready || this.#used+(points.length+7)*54>CAPACITY) return false; // Canvas draws overflow; no live hop is dropped.
     const settings = displayPreferences(); const strength = effectStrength();
-    const radius = 3.1 * settings.packetSize * emphasis * Math.max(.65,Math.min(1.35,head.scale ?? 1));
-    const glow = strength * (settings.quality === 'economy' ? .12 : .6);
+    const radius = 3.45 * settings.packetSize * emphasis * Math.max(.65,Math.min(1.35,head.scale ?? 1));
+    const glow = strength * (settings.quality === 'economy' ? .12 : .64);
+    const palette = scenePalette();
+    const steps = Math.max(1, points.length - 1);
+    let dx = 1, dy = 0;
     for (let i=1;i<points.length;i++) {
       const a=points[i-1]!, b=points[i]!; if(b.breakBefore) continue;
       const length=Math.hypot(b.x-a.x,b.y-a.y); if(length<.01) continue;
-      const width=radius*.55, nx=-(b.y-a.y)/length*width, ny=(b.x-a.x)/length*width;
-      this.#quad(a.x+nx,a.y+ny,b.x+nx,b.y+ny,b.x-nx,b.y-ny,a.x-nx,a.y-ny,color,.95,3,Math.max(.06,(i-1)/Math.max(1,points.length-1)));
+      dx=(b.x-a.x)/length; dy=(b.y-a.y)/length;
+      const width=radius*.85, nx=-dy*width, ny=dx*width;
+      this.#quad(a.x+nx,a.y+ny,b.x+nx,b.y+ny,b.x-nx,b.y-ny,a.x-nx,a.y-ny,color,.98*i/steps,3,(i-1)/i);
     }
     if(glow) this.disc(head,radius*3.2,color,glow,1);
     const shape=signature==='orbit'?4:signature==='tick'?5:0;
-    this.disc(head,radius+1.25,scenePalette().outline,.9,shape);
+    this.disc(head,radius+1.25,palette.outline,.95,shape);
     this.disc(head,radius,color,1,shape);
-    this.disc(head,Math.max(.8,radius*.3),scenePalette().core,.95);
+    this.disc(head,Math.max(1,radius*.38),palette.core,.98);
     if(signature==='ripple') this.disc(head,radius*2,color,.65,2);
-    if(signature==='double') this.disc({x:head.x+radius*1.7,y:head.y},radius*.48,color,.9,4);
-    if(signature==='echo' && points.length>1) this.disc(points[Math.max(0,points.length-2)]!,radius*.6,color,.5);
+    // The echo and ACK companion sit behind the travelling head. Even a
+    // single straight segment must never teleport an echo back to its source.
+    if ((signature === 'double' || signature === 'echo') && points.length > 1) {
+      const previous = points[points.length - 2]!;
+      const gap = Math.min(radius * 2.25, Math.hypot(head.x - previous.x, head.y - previous.y));
+      if (!head.breakBefore && gap > radius) {
+        this.disc({ x: head.x - dx * gap, y: head.y - dy * gap }, radius * .6, color, .88, signature === 'double' ? 4 : 0);
+      }
+    }
     return true;
   }
 

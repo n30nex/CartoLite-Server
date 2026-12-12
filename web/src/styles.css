@@ -479,3 +479,12 @@ details.map-layer-group, .map-appearance { border-top: 1px solid var(--panel-bor
 @media (max-width:480px) {
   :root[data-text-size="large"] #layers-panel .layer-toggles { grid-template-columns:minmax(0,1fr); }
 }
+
+/* Station roles match the map and Find. Keep a text label for each shape. */
+:root:not([data-terminal]) #legend .node { width:8px; height:8px; box-shadow:0 0 0 2px var(--field-bg); }
+:root:not([data-terminal]) #legend .node.companion { border-radius:2px; }
+:root:not([data-terminal]) #legend .node.room { border-radius:1px; transform:rotate(45deg); }
+:root:not([data-terminal])[data-basemap="dark"] #map { background:#191b2c; }
+:root:not([data-terminal]) #layers-panel .map-layer-group > summary { letter-spacing:.01em; }
+:root:not([data-terminal]) #layers-panel .layer-hint { line-height:1.45; }
+:root:not([data-text-size="large"]) #layers-panel .layer-toggles .control-button[aria-pressed] { font-size:12px; }

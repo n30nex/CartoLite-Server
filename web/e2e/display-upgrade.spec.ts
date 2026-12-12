@@ -109,7 +109,7 @@ test('renders buildings in desktop 3D after upgrading a cached map worker', asyn
   await page.route(/\/assets\/maplibre-gl-worker-[^/?]+\.js(?:\?.*)?$/, async (route) => {
     const response = await route.fetch();
     const headers = response.headers();
-    if (!new URL(route.request().url()).search) {
+    if (new URL(route.request().url()).searchParams.get('policy') !== 'mapzen-v2') {
       headers['content-security-policy'] = "connect-src 'self' https://*.basemaps.cartocdn.com https://tiles.mapterhorn.com";
     }
     await route.fulfill({ response, headers });

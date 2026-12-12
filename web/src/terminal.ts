@@ -99,7 +99,7 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
       '#ffffff':c.core,'#eaffff':c.core,'#f2ffff':c.core,'#edfffd':c.core,'#e5fffc':c.core,
       '#f3b844':c.neighbours,'#f2bd55':c.selection,'#fff0b8':c.selection,'#f5cf76':c.selection,
       '#69d1ca':c.boundary,'#8ec5c1':c.places,'#f6d77f':c.labels,'#d2e0ef':c.labels,
-      '#02070b':c.background,'#061216':c.background,'#08272c':c.background,'#bce9e5':c.labels,'#48d5c7':c.repeater,'#32c8bb':c.repeater,
+      '#02070b':c.background,'#061216':c.background,'#08272c':c.background,'#292f58':c.background,'#363e77':c.background,'#464b94':c.background,'#564a9c':c.background,'#92aaff':c.repeater,'#728fff':c.repeater,'#bce9e5':c.labels,'#48d5c7':c.repeater,'#32c8bb':c.repeater,
     });
     applyDisplayChrome();
   }
@@ -174,13 +174,13 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
     const occupied = new Set<string>();
     const features = map.queryRenderedFeatures(undefined, { layers: labelLayers.filter(id => map.getLayer(id)) });
     const selected = view.getSelectedNodeID();
-    const priority = (f: typeof features[number]) => (f.properties.id === selected ? 8 : 0) + (f.layer.id === 'nodes' || f.layer.id === 'clusters' ? 4 : f.layer.id === 'node-labels' ? 2 : 0);
+    const priority = (f: typeof features[number]) => (f.properties.id === selected ? 8 : 0) + (f.layer.id === 'station-single' || f.layer.id === 'nodes' || f.layer.id === 'clusters' ? 4 : f.layer.id === 'node-labels' ? 2 : 0);
     features.sort((a, b) => priority(b)-priority(a));
     const seen = new Set<string>();
     let drawn = 0;
     for (const feature of features) {
       if (feature.geometry.type !== 'Point') continue;
-      const p = feature.properties, node = feature.layer.id === 'nodes', cluster = feature.layer.id === 'clusters';
+      const p = feature.properties, node = feature.layer.id === 'nodes' || feature.layer.id === 'station-single', cluster = feature.layer.id === 'clusters';
       context.font = font(size);
       const text = cluster ? `[${p.point_count_abbreviated ?? p.point_count}]` : node ? (p.id === selected ? '@' : (ROLES[String(p.role)] ?? '?')) : String(p.label ?? p.name_en ?? p['name:en'] ?? p.name ?? '');
       if (!text) continue;
@@ -273,13 +273,13 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
     // Public layer ordering includes custom layers and avoids serializing all
     // retained GeoJSON just to inspect a few layer IDs and types.
     const layers = ids.map(id => map.getLayer(id)!);
-    labelLayers = layers.filter(layer => layer.type === 'symbol' || layer.id === 'nodes' || layer.id === 'clusters').map(layer => layer.id);
+    labelLayers = layers.filter(layer => layer.type === 'symbol' || layer.id === 'station-single' || layer.id === 'nodes' || layer.id === 'clusters').map(layer => layer.id);
     for (const layer of layers) {
       if (layer.type === 'symbol') {
         setPaint(layer.id, 'text-opacity', 0);
-      } else if (['nodes','nodes-glow','node-core'].includes(layer.id)) {
+      } else if (['nodes','station-single','nodes-glow','node-core'].includes(layer.id)) {
         setPaint(layer.id,'circle-opacity',0);
-        if(layer.id==='nodes')setPaint(layer.id,'circle-stroke-opacity',0);
+        if(layer.id==='nodes'||layer.id==='station-single')setPaint(layer.id,'circle-stroke-opacity',0);
       } else if(layer.id==='building-footprints') {
         setPaint(layer.id,'fill-color','#ffd15a');setPaint(layer.id,'fill-opacity',1);
       } else if(layer.id==='building-extrusions') {

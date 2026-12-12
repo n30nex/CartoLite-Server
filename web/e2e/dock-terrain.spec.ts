@@ -16,7 +16,7 @@ test('dock 3D shortcut shares layer state and keeps credits clear', {tag:'@terra
   await expect(page.locator('#terrain-button')).toHaveAttribute('aria-pressed','true');
   for(const id of ['hillshade-button','buildings-button']) await expect(page.locator('#'+id)).toHaveAttribute('aria-pressed','true');
   if(!await page.locator('.maplibregl-ctrl-attrib-inner').isVisible()) await attribution.press('Enter');
-  await expect(page.locator('.maplibregl-ctrl-attrib-inner')).toContainText('Mapterhorn');
+  await expect(page.locator('.maplibregl-ctrl-attrib-inner')).toContainText('Mapzen');
   await expect(page.locator('#map')).toHaveAttribute('data-camera-moving','false');
   await expect(page.locator('#map')).toHaveAttribute('data-render-state','idle',{timeout:15_000});
   if(desktop) await expect.poll(()=>page.evaluate(()=>{

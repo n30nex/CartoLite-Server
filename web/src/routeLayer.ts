@@ -547,7 +547,11 @@ function createProgram(gl: GL): WebGLProgram {
       if (u_glow > 0.001) glow = (1.0 - smoothstep(u_width * 0.5, u_width * 0.5 + 1.0 + u_glow * 5.0, distance)) * u_glow * 0.18;
       if (u_outline > 0.0) rim = (1.0 - smoothstep(u_width * 0.5 + 0.25, u_width * 0.5 + u_outline, distance)) * (1.0 - core);
       if (rim > 0.001) ink = (v_color * core + u_casing * rim) / max(0.001, core + rim);
-      gl_FragColor = vec4(ink, max(core + rim * 0.8, glow) * v_alpha * u_opacity);
+      // Preserve the coloured centreline. Limit casing to the edge so thin
+      // links retain their category at fractional zoom and under rotation.
+      float spine = 1.0 - smoothstep(0.0, max(0.5, u_width * 0.5), distance);
+      ink = mix(ink, v_color, spine);
+      gl_FragColor = vec4(ink, max(core + rim * 0.68, glow) * v_alpha * u_opacity);
     }
   `);
   const program = gl.createProgram();

@@ -81,7 +81,7 @@ func TestSecurityHeadersRestrictProvidersAndScripts(t *testing.T) {
 	if !strings.Contains(csp, "https://*.basemaps.cartocdn.com") {
 		t.Fatalf("CSP does not allow the configured vector map origin: %q", csp)
 	}
-	if !strings.Contains(csp, "https://tiles.mapterhorn.com") {
+	if !strings.Contains(csp, "https://elevation-tiles-prod.s3.amazonaws.com") {
 		t.Fatalf("CSP does not allow the configured terrain origin: %q", csp)
 	}
 	for _, origin := range []string{"https://demotiles.maplibre.org", "https://fonts.openmaptiles.org", "https://static.cloudflareinsights.com"} {
