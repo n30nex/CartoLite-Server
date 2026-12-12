@@ -333,7 +333,7 @@ export class LiveMap {
   render(state: Readonly<StateV2> | undefined, changes: MapChanges | null = { reset: true }, forceFreshness = false): void {
     if (!state) return;
     this.#lastState = state;
-    if (this.#selectedNodeID && !state.nodes.some((node) => node.id === this.#selectedNodeID)) {
+    if (this.#selectedNodeID && (changes?.reset || forceFreshness) && !state.nodes.some((node) => node.id === this.#selectedNodeID)) {
       this.#setSelectedNode(null);
       this.#hideTooltip();
     }
@@ -356,9 +356,11 @@ export class LiveMap {
       const routeIDs: string[] = [];
       for (const route of changes.routes) {
         const previous = this.#routesByID.get(route.id);
-        if (previous && (previous.fromId !== route.fromId || previous.toId !== route.toId)) this.#unindexRoute(previous);
+        if (!previous || previous.fromId !== route.fromId || previous.toId !== route.toId) {
+          if (previous) this.#unindexRoute(previous);
+          this.#indexRoute(route);
+        }
         this.#routesByID.set(route.id, route);
-        this.#indexRoute(route);
         routeIDs.push(route.id);
         routeFeatureIDs.add(route.id);
       }
@@ -1821,7 +1823,7 @@ export class LiveMap {
   }
 
   #indexRoute(route: RouteV2): void {
-    for (const nodeID of new Set([route.fromId, route.toId])) {
+    for (const nodeID of [route.fromId, route.toId]) {
       let routeIDs = this.#routeIDsByNode.get(nodeID);
       if (!routeIDs) {
         routeIDs = new Set<string>();
@@ -1832,7 +1834,7 @@ export class LiveMap {
   }
 
   #unindexRoute(route: RouteV2): void {
-    for (const nodeID of new Set([route.fromId, route.toId])) {
+    for (const nodeID of [route.fromId, route.toId]) {
       const routeIDs = this.#routeIDsByNode.get(nodeID);
       routeIDs?.delete(route.id);
       if (routeIDs?.size === 0) this.#routeIDsByNode.delete(nodeID);

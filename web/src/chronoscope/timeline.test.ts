@@ -7,6 +7,19 @@ const packet = (seq: number, count = 1): PacketView => ({ seq, id: `synthetic-${
   segments: Array.from({ length: count }, (_, i) => ({ routeId: `route-${i}`, from: endpoint(`from-${i}`), to: endpoint(`to-${i}`) })) });
 
 describe('Chronoscope session window', () => {
+  it('keeps a frozen sculpture independent from arrivals and clears it on restart', () => {
+    const timeline = new ChronoscopeTimeline(true);
+    timeline.add(packet(1), 0);
+    timeline.freeze(10);
+    timeline.add(packet(2), 20);
+    expect(timeline.visible(100, 30, true).map(item => item.packet.seq)).toEqual([1]);
+    timeline.resume();
+    expect(timeline.visible(100, 30, true).map(item => item.packet.seq)).toEqual([1, 2]);
+    timeline.clear();
+    timeline.add(packet(1), 200);
+    expect(timeline.visible(300, 30, true).map(item => item.started)).toEqual([200]);
+  });
+
   it('keeps a bounded sculpture beyond the recent-time window without inventing events', () => {
     const time = new ChronoscopeTimeline(true);
     time.add(packet(1, 2), 0); time.prune(MAX_TIME_MS * 3);

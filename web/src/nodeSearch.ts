@@ -16,7 +16,6 @@ export function wireNodeSearch(options: {
   let previousQuery = '', previousResults = '';
   input.enterKeyHint = 'search';
   input.autocapitalize = 'off';
-  input.setAttribute('aria-keyshortcuts', '/');
   const hint = document.createElement('p');
   hint.className = 'search-guide';
   hint.id = results.id + '-hint';

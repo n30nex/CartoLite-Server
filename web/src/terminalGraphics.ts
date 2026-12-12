@@ -67,10 +67,11 @@ void main(){
  result=vec4(mix(colors[0],colors[int(cell.z)]*brightness,coverage),1);
 }`;
 
-export function terminalGraphics(map: LibreMap, config: () => { columns: number; rows: number; mode: number; colors: string[]; brightness: number; font: string }, frame: () => void, failure: () => void, enabled: () => boolean) {
+export function terminalGraphics(map: LibreMap, config: () => { columns: number; rows: number; mode: number; colors: Float32Array<ArrayBuffer>; brightness: number; font: string }, frame: () => void, failure: () => void, enabled: () => boolean) {
   let gl: WebGL2RenderingContext | undefined, programs: WebGLProgram[] = [], textures: WebGLTexture[] = [], shaders: WebGLShader[] = [];
   let framebuffer: WebGLFramebuffer | null = null, vao: WebGLVertexArrayObject | null = null;
   let locations: Record<string, WebGLUniformLocation | null>[] = [], width = 0, height = 0, columns = 0, rows = 0, disposed = false, lastLabels = 0;
+  let uploadedPalette: Float32Array | undefined;
   const metrics = map.getContainer().dataset;
   let atlasFont = '';
   function release() {
@@ -80,6 +81,7 @@ export function terminalGraphics(map: LibreMap, config: () => { columns: number;
       for (const s of shaders) gl.deleteShader(s);
       gl.deleteFramebuffer(framebuffer); gl.deleteVertexArray(vao);
     }
+    uploadedPalette = undefined;
     programs = []; textures = []; shaders = []; locations = []; framebuffer = vao = null;
     width = height = columns = rows = 0; atlasFont='';
   }
@@ -154,7 +156,10 @@ export function terminalGraphics(map: LibreMap, config: () => { columns: number;
         g.activeTexture(g.TEXTURE2); g.bindTexture(g.TEXTURE_2D,textures[2]!);
         g.uniform1i(b.cells!,1); g.uniform1i(b.glyphs!,2); g.uniform2f(b.grid!,columns,rows); g.uniform2f(b.viewport!,w,h);
         g.uniform1i(b.terminal_scene!,0);g.uniform1i(b.mode!,options.mode);g.uniform1f(b.brightness!,options.brightness);
-        g.uniform3fv(b['colors[0]']!, options.colors.flatMap(color => { const n=parseInt(color.slice(1),16); return [(n>>16&255)/255,(n>>8&255)/255,(n&255)/255]; }));
+        if (uploadedPalette !== options.colors) {
+          g.uniform3fv(b['colors[0]']!, options.colors);
+          uploadedPalette = options.colors;
+        }
         g.drawArrays(g.TRIANGLES,0,3);
         metrics.terminalRenderer='webgl2'; metrics.terminalGridCells=String(columns*rows);
         metrics.terminalDrawing=String(options.mode);metrics.terminalBrightness=String(options.brightness);

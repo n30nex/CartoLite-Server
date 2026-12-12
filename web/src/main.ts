@@ -655,7 +655,7 @@ async function start(): Promise<void> {
       setLiveFollow(false);
       liveMap.home(liveStore.snapshot.nodes);
     });
-    lastUpdate.textContent = formatUpdate(initial.serverTime);
+    lastUpdate.textContent = formatUpdate(initial.status.lastPacketAt ?? initial.serverTime);
   } catch (error) {
     if (startup.signal.aborted) return;
     feed?.stop();

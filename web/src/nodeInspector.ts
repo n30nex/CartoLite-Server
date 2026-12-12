@@ -72,9 +72,8 @@ const labelOrder = new Intl.Collator(undefined, { sensitivity: 'base' });
 
 export function searchNodes(nodes: Iterable<NodeV2>, rawQuery: string, limit = 8): NodeSearchResult[] {
   const query = rawQuery.trim().toLocaleLowerCase();
-  if (!query || limit <= 0) return [];
   const count = Math.floor(limit);
-  if (!(count > 0)) return [];
+  if (!query || !(count > 0)) return [];
   const results: NodeSearchResult[] = [];
   for (const node of nodes) {
     const label = node.label.trim().toLocaleLowerCase();

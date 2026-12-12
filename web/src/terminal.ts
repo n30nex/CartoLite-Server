@@ -56,7 +56,10 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
   const font = (size: number) => `${preferences.weight} ${size}px ${TERMINAL_FONTS[preferences.font].family}`;
   const packetColours = () => ({2:preferences.colours.core,3:preferences.colours.other,4:preferences.colours.advert,5:preferences.colours.trace,6:preferences.colours.text,7:preferences.colours.ack,8:preferences.colours.control});
   let loadedFont = '';
+  let grid: { width: number; height: number; size: number; cw: number; ch: number } | undefined;
+  let palette = new Float32Array(0);
   const sync = () => {
+    grid = undefined;
     controls.sync(preferences);
     root.dataset.terminalPalette = preferences.palette;
     root.dataset.terminalTraffic = preferences.traffic;
@@ -70,7 +73,7 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
     if(loadedFont!==nextFont) {
       loadedFont=nextFont;
       void Promise.all([document.fonts.load(font(32)),document.fonts.load(`16px ${TERMINAL_FONTS[preferences.uiFont].family}`)])
-        .then(()=>{if(!disposed && !failed && nextFont===loadedFont)capture.refreshFont();}).catch(()=>{ /* System fallback remains usable. */ });
+        .then(()=>{if(!disposed && !failed && nextFont===loadedFont){grid=undefined;capture.refreshFont();}}).catch(()=>{ /* System fallback remains usable. */ });
     }
     fx.clearRect(0,0,effects.width,effects.height);
     lastPacket=0;
@@ -83,6 +86,10 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
     if(failed)return;
     const c=preferences.colours;
     root.dataset.terminalRecovery=String(terminalNeedsRecovery(preferences));
+    palette = new Float32Array([c.background,c.water,c.terrain,c.roads,c.terrain,c.buildings,c.boundary,c.shore,c.boundary,c.vegetation,c.urban,c.shore].flatMap(color => {
+      const n = parseInt(color.slice(1), 16);
+      return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255];
+    }));
     for(const kind of ['advert','trace','text','ack','control','other'] as const) {
       root.style.setProperty(`--terminal-${kind}-rgb`,[1,3,5].map(i=>parseInt(c[kind].slice(i,i+2),16)).join(','));
     }
@@ -101,6 +108,7 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
 
   function dimensions() {
     const width = host.clientWidth, height = host.clientHeight;
+    if (grid && grid.width === width && grid.height === height) return grid;
     // Bound raster work on very large screens without dropping any route data.
     let size = Math.max(preferences.size, Math.floor(Math.sqrt(width*height/16000)/.83)), cw = 0, ch = 0;
     do {
@@ -109,7 +117,8 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
       if (Math.ceil(width/cw)*Math.ceil(height/ch) <= 16000) break;
       size++;
     } while (size < 128);
-    return { width, height, size, cw, ch };
+    grid = { width, height, size, cw, ch };
+    return grid;
   }
 
   function draw(source: HTMLCanvasElement, target: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
@@ -118,7 +127,13 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
     if (target.width !== Math.ceil(width * dpr) || target.height !== Math.ceil(height * dpr)) { target.width = Math.ceil(width * dpr); target.height = Math.ceil(height * dpr); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    sample.width = Math.ceil(width / cw) * 2; sample.height = Math.ceil(height / ch) * 4;
+    const sw = Math.ceil(width / cw) * 2, sh = Math.ceil(height / ch) * 4;
+    if (sample.width !== sw || sample.height !== sh) {
+      sample.width = sw;
+      sample.height = sh;
+    }
+    // A transparent source pixel must replace the previous packet, not blend with it.
+    read.globalCompositeOperation = 'copy';
     read.imageSmoothingEnabled = false;
     read.drawImage(source, 0, 0, sample.width, sample.height);
     const colours=packetColours();
@@ -187,7 +202,6 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
         cells.forEach(cell => occupied.add(cell));
         context.fillStyle = preferences.colours.background; context.fillRect(x-1,y,w+2,ch);
         const c=preferences.colours;
-    root.dataset.terminalRecovery=String(terminalNeedsRecovery(preferences));
         context.fillStyle = selected && p.id===selected ? c.selection : node ? (p.role==='companion'?c.companion:p.role==='room_server'?c.room:p.role==='repeater'?c.repeater:c.sensor) : cluster?c.repeater:nodeLabel?c.labels:shade(c.places,preferences.labelBrightness);
         context.shadowColor=String(context.fillStyle); context.shadowBlur=node || cluster ? 3*effectStrength() : 0;
         context.globalAlpha=node && p.id!==selected && typeof p.opacity==='number' ? Math.max(.65,Math.min(1,p.opacity)) : 1;
@@ -284,10 +298,8 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
   }
   const capture = terminalGraphics(map, () => {
     const { width, height, cw, ch } = dimensions();
-    const c=preferences.colours;
-    root.dataset.terminalRecovery=String(terminalNeedsRecovery(preferences));
     return { columns: Math.max(1,Math.ceil(width/cw)), rows: Math.max(1,Math.ceil(height/ch)), mode:['braille','ascii','blocks','cell'].indexOf(preferences.glyphs),
-      colors:[c.background,c.water,c.terrain,c.roads,c.terrain,c.buildings,c.boundary,c.shore,c.boundary,c.vegetation,c.urban,c.shore],brightness:preferences.mapBrightness,font:font(32) };
+      colors:palette,brightness:preferences.mapBrightness,font:font(32) };
   }, paint, fail, () => !disposed && !failed && !document.hidden);
   const visibility = () => { if (document.hidden) capture.suspend(); else { style(); schedule(); } };
   // Appearance/terrain can finish loading while the camera or feed keeps the

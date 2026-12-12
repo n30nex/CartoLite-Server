@@ -69,9 +69,15 @@ export class Chronoscope3DRenderer {
   render(state:Readonly<StateV2>,changes:MapChanges|null){
     if(!changes)return;const started=performance.now();
     const changed=changes.reset||changes.nodes?.some(node=>!this.#nodes.has(node.id))||graphTopologyChanged(this.#topology,changes.routes??[],state.routes.length);
+    const rebuildMarkers = changed || changes.nodes?.some(node => {
+      const old = this.#nodes.get(node.id);
+      return !old || old.role !== node.role || old.lat !== node.lat || old.lng !== node.lng;
+    });
     if(changes.reset||this.#nodes.size!==state.nodes.length)this.#nodes=new Map(state.nodes.map(node=>[node.id,node]));else for(const node of changes.nodes??[])this.#nodes.set(node.id,node);
     if(changed){this.#layout=extendNetgraphLayout(this.#layout,state.nodes,state.routes,this.#assignments,true);this.#topology=routeTopology(state.routes);this.frameBounds();}
-    if(changed||changes.nodes?.length)this.updateKnown();this.request();Object.assign(this.stage.dataset,{totalNodes:String(state.nodes.length),totalRoutes:String(state.routes.length),renderApplyMs:String(performance.now()-started),renderState:'idle'});
+    if (rebuildMarkers) this.updateKnown();
+    if (rebuildMarkers || changes.nodes?.some(node => node.id === this.#selected)) this.request();
+    Object.assign(this.stage.dataset,{totalNodes:String(state.nodes.length),totalRoutes:String(state.routes.length),renderApplyMs:String(performance.now()-started),renderState:'idle'});
   }
   setMode(mode:ChronoscopeMode){
     if(this.#mode==='sculpture'&&mode!=='sculpture')this.#sculpturePose={position:this.camera.position.clone(),target:this.controls.target.clone(),zoom:this.camera.zoom,home:this.#homeView,view:this.camera.view?{...this.camera.view}:null};
