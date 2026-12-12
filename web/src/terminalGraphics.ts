@@ -73,24 +73,6 @@ export function terminalGraphics(map: LibreMap, config: () => { columns: number;
   let locations: Record<string, WebGLUniformLocation | null>[] = [], width = 0, height = 0, columns = 0, rows = 0, disposed = false, lastLabels = 0;
   let uploadedPalette: Float32Array | undefined;
   const metrics = map.getContainer().dataset;
-  // Compile alongside the mesh, but don't copy a blank framebuffer into
-  // the character grid while the vector worker is still fetching its first
-  // tile. Network layers, input and audio remain live throughout. If the
-  // provider never answers, proceed with the available scene after 2.5 s.
-  let geography = false;
-  const startGeography = () => {
-    if (disposed || geography) return;
-    geography = true;
-    window.clearTimeout(deadline);
-    map.off('sourcedata', firstTile);
-    lastLabels = 0;
-    if (enabled()) map.triggerRepaint();
-  };
-  const firstTile = (event: { sourceId?: string }) => {
-    if (event.sourceId === 'carto' && 'tile' in event) startGeography();
-  };
-  const deadline = window.setTimeout(startGeography, 2500);
-  map.on('sourcedata', firstTile);
   let atlasFont = '';
   let parallel: KHR_parallel_shader_compile | null = null, compileStarted = 0;
   function release() {
@@ -169,7 +151,7 @@ export function terminalGraphics(map: LibreMap, config: () => { columns: number;
         g.bindBuffer(g.PIXEL_UNPACK_BUFFER,null); g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL,false);
         g.activeTexture(g.TEXTURE0);
         if (!programs.length) initialize(g);
-        if (!ready(g) || !geography) return;
+        if (!ready(g)) return;
         const options = config(), w = g.drawingBufferWidth, h = g.drawingBufferHeight;
         updateFont(g,options.font);g.activeTexture(g.TEXTURE0);
         g.bindTexture(g.TEXTURE_2D,textures[0]!);
@@ -220,6 +202,6 @@ export function terminalGraphics(map: LibreMap, config: () => { columns: number;
     request() { lastLabels=0; if (!disposed && enabled()) map.triggerRepaint(); },
     suspend: release,
     detach() { if (map.getLayer(layer.id)) map.removeLayer(layer.id); else release(); },
-    destroy() { disposed=true; window.clearTimeout(deadline); map.off('sourcedata',firstTile); map.off('webglcontextlost',release); if (map.getLayersOrder().includes(layer.id)) map.removeLayer(layer.id); release(); },
+    destroy() { disposed=true; map.off('webglcontextlost',release); if (map.getLayersOrder().includes(layer.id)) map.removeLayer(layer.id); release(); },
   };
 }

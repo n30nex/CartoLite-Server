@@ -306,15 +306,29 @@ export class LiveMap {
     const creditSize = new ResizeObserver(() => document.documentElement.style.setProperty('--map-credits-height', `${credits.offsetHeight}px`));
     creditSize.observe(credits);
     this.map.once('remove', () => creditSize.disconnect());
-    // The inline style can host our sources before third-party tiles, sprites
-    // and glyphs settle. Install once and ahead of Find and selection listeners.
-    const installInitialLayers = (): void => {
-      this.map.off('style.load', installInitialLayers);
+    // Terminal classifies the basemap before overlays and needs one
+    // geographic frame first. Do not wait indefinitely on the provider:
+    // after a bounded grace period, render the network on its own.
+    const terminal = document.documentElement.hasAttribute('data-terminal');
+    let timer: number | undefined;
+    const cancel = () => {
+      window.clearTimeout(timer);
+      this.map.off('style.load', styleReady);
       this.map.off('load', installInitialLayers);
-      if (!this.#destroyed && !this.#layersReady) this.#installLayers();
     };
-    this.map.on('style.load', installInitialLayers);
+    const installInitialLayers = (): void => {
+      cancel();
+      if (this.#destroyed || this.#layersReady) return;
+      this.#installLayers();
+      this.container.dispatchEvent(new Event('cartolite-layers-ready'));
+    };
+    const styleReady = (): void => {
+      if (!terminal) installInitialLayers();
+      else timer = window.setTimeout(installInitialLayers, 1500);
+    };
+    this.map.on('style.load', styleReady);
     this.map.on('load', installInitialLayers);
+    this.map.once('remove', cancel);
     this.map.on('movestart', () => { this.container.dataset.cameraMoving = 'true'; });
     this.map.on('sourcedata', (event) => {
       if (this.#buildingSourceID && event.sourceId === this.#buildingSourceID) {

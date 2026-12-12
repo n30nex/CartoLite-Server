@@ -100,13 +100,25 @@ test('Terminal preserves roads, landscape detail and measured label spacing', as
 test('Terminal keeps geographic controls, live packets and device display choices', async ({ page }, info) => {
   test.slow();
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
-  await visualFixture(page); await page.goto('/terminal/');
+  await visualFixture(page);
+  let pbf = 0;
+  page.on('response', response => { if (response.url().includes('/fixture/') && response.ok()) pbf++; });
+  await page.addInitScript(() => window.addEventListener('cartolite-map-ready', event => {
+    const map = (event as CustomEvent).detail.view.map;
+    Object.assign(window, { terminalEvidence: () => ({
+      loaded: map.isSourceLoaded('carto'), visibleWater: map.queryRenderedFeatures({ layers: ['basemap-water'] }).length,
+      sourceWater: map.querySourceFeatures('carto', { sourceLayer: 'water' }).length,
+      background: map.getPaintProperty('basemap-water','fill-color'),
+    }) });
+  }));
+  await page.goto('/terminal/');
   const map = page.locator('#map'), grid = page.locator('#terminal-map');
   await expect(map).toHaveAttribute('data-render-state', 'idle', { timeout: 10000 });
   await expect(map).toHaveAttribute('data-terminal-renderer','webgl2');
   try { await expect.poll(() => blueGlyphPixels(page)).toBeGreaterThan(100); }
   catch (error) {
-    console.log('First Terminal frame', await map.evaluate(element => ({
+    console.log('First Terminal frame', pbf, await map.evaluate(element => ({
+      ...(window as any).terminalEvidence(),
       renderer: element.dataset.terminalRenderer, samples: element.dataset.terminalSamples,
       glyphs: document.querySelector('#terminal-map')?.getAttribute('data-labels'),
       geography: performance.getEntriesByType('resource').filter(entry => entry.name.includes('/fixture/')).length,

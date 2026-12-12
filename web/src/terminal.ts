@@ -315,6 +315,7 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
     sync();
   };
   notice.querySelector('button')!.addEventListener('click', restored);
+  host.addEventListener('cartolite-layers-ready', style, { once: true });
   map.on('load', style); map.on('style.load',style);map.on('idle', style);
   map.on('render', ensureStyle);
   map.on('webglcontextrestored', restored);
@@ -336,6 +337,7 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
   const destroy = () => {
     if (disposed) return;
     disposed = true; capture.destroy(); animator.setFrameSink(undefined);
+    host.removeEventListener('cartolite-layers-ready', style);
     map.off('load', style); map.off('style.load',style);map.off('idle', style);
     map.off('render', ensureStyle);
     map.off('webglcontextrestored', restored);
