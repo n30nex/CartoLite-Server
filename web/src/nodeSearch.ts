@@ -61,12 +61,26 @@ export function wireNodeSearch(options: {
       button.setAttribute('aria-selected', String(active));
       if (active) input.setAttribute('aria-activedescendant', button.id);
       const label = document.createElement('strong');
-      const query = input.value.trim();
-      const start = node.label.toLocaleLowerCase().indexOf(query.toLocaleLowerCase());
-      if (start >= 0 && node.label.slice(start, start + query.length).toLocaleLowerCase() === query.toLocaleLowerCase()) {
+      const needle = input.value.trim().toLocaleLowerCase();
+      const folded = node.label.toLocaleLowerCase();
+      const offset = folded.indexOf(needle);
+      if (offset >= 0) {
+        // Locale folding can expand a code point. Map the match back to the
+        // original string so both the highlighted text and its offsets survive.
+        let start = offset, end = offset + needle.length;
+        if (folded.length !== node.label.length) {
+          let original = 0, lower = 0;
+          for (const char of node.label) {
+            const next = lower + char.toLocaleLowerCase().length;
+            if (lower <= offset && offset < next) start = original;
+            original += char.length;
+            if (next >= offset + needle.length) { end = original; break; }
+            lower = next;
+          }
+        }
         const hit = document.createElement('mark');
-        hit.textContent = node.label.slice(start, start + query.length);
-        label.append(node.label.slice(0, start), hit, node.label.slice(start + query.length));
+        hit.textContent = node.label.slice(start, end);
+        label.append(node.label.slice(0, start), hit, node.label.slice(end));
       } else label.textContent = node.label;
       const context = document.createElement('span');
       context.textContent = rows[index]![2]!;
@@ -103,5 +117,7 @@ export function wireNodeSearch(options: {
       buttons[next]!.scrollIntoView({ block: 'nearest' });
     }
   });
+  // A viewer may type before the initial snapshot and handlers are ready.
+  if (input.value.trim() && !input.closest('[hidden]')) render();
   return render;
 }

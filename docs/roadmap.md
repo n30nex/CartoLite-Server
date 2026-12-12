@@ -1,5 +1,9 @@
 # CartoLite delivery roadmap
 
+## Search and recovery follow-up (0.14.1)
+
+[Patch notes](releases/0.14.1.md) cover reconnect timestamps, in-progress searches, initial selection, keyboard menu dismissal and more precise load diagnostics.
+
 ## Performance and interface refresh (0.14.0)
 
 [Release scope and changes](releases/0.14.0.md). Check snapshot recovery, keyboard and mobile navigation, 7,000-route rendering, scene suspension and reconnect ordering during qualification. Compare retained data and interaction latency separately from frame rate.

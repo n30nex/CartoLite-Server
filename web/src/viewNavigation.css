@@ -13,7 +13,7 @@
 html[data-mobile-dock="true"] #view-panel .dock-views { display:grid; grid-template-columns:1fr; gap:3px; }
 html[data-mobile-dock="true"] #view-panel .nav-group > summary { min-height:44px; width:100%; justify-content:flex-start; }
 html[data-mobile-dock="true"] #view-panel .nav-popover { position:static; width:auto; max-height:none; margin:3px 0 5px 12px; padding:0 0 0 8px; border:0; border-left:2px solid var(--panel-border); border-radius:0; box-shadow:none; }
-@media (prefers-reduced-motion:reduce) { .nav-chevron { transition:none; } }
+@media (prefers-reduced-motion:reduce) { :root:not([data-motion="full"]) .nav-chevron { transition:none; } }
 
 @media(min-width:901px) and (pointer:fine) {
  html:root[data-cinematic] .controls .dock-views > a.control-button,
@@ -49,10 +49,8 @@ html:root :is(.dock-views,#view-panel) :is(summary,a,button):focus-visible {
   :is(#view-panel,.nav-popover) .view-link .view-hint { display:none; }
   html:root #view-panel .dock-views a.view-link { min-height:44px; }
 }
-@media (prefers-reduced-motion:no-preference) {
-  :root:not([data-motion="reduced"]) :is(#view-panel:not([hidden]),.nav-group[open] > .nav-popover) {
-    animation:carto-menu-in 150ms cubic-bezier(.2,.75,.24,1);
-  }
-  :root:not([data-motion="reduced"]) .dock-views :is(a,summary) { transition:background-color 120ms,color 120ms; }
+:root[data-motion="full"] :is(#view-panel:not([hidden]),.nav-group[open] > .nav-popover) {
+  animation:carto-menu-in 150ms cubic-bezier(.2,.75,.24,1);
 }
+:root[data-motion="full"] .dock-views :is(a,summary) { transition:background-color 120ms,color 120ms; }
 @keyframes carto-menu-in { from { opacity:0; translate:0 5px; } to { opacity:1; translate:0 0; } }

@@ -373,6 +373,7 @@ async function start(): Promise<void> {
     });
     minuteTimer = window.setInterval(() => {
       if (document.hidden) return;
+      refreshSearch();
       graph.refreshRouteWindow();
       updateSummary();
       if (selectedNodeID || selectedRouteIDs.length) renderInspector();

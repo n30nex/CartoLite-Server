@@ -139,5 +139,9 @@ required('retry-feed').addEventListener('click',()=>{if(feed)void feed.resume();
 window.addEventListener(DISPLAY_EVENT,()=>{renderer?.applyDisplay();const key=`${displayPreferences().motion}:${prefersReducedMotion()}`;if(key!==motionKey){motionKey=key;scenePaused=prefersReducedMotion();pause();}});
 document.addEventListener('visibilitychange',()=>{pause();if(!document.hidden){if(feed)void feed.resume();else void connect();}});
 window.addEventListener('online',()=>{if(feed)void feed.resume();else void connect();});window.addEventListener('pageshow',e=>{if(e.persisted){pause();if(feed)void feed.resume();}});window.addEventListener('pagehide',e=>{if(!e.persisted)dispose();});
-inspectorTimer=window.setInterval(()=>{if(!disposed&&!document.hidden&&selectedNode&&!inspector.hidden)selectNode(selectedNode);},60_000);
+inspectorTimer = window.setInterval(() => {
+  if (disposed || document.hidden) return;
+  if (!required('find-panel').hidden) refreshSearch();
+  if (selectedNode && !inspector.hidden) selectNode(selectedNode);
+}, 60_000);
 void start();

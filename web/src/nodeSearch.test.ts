@@ -49,3 +49,14 @@ it('restores a cached selection after closing Find and skips blank queries', () 
   expect(row.querySelector('mark')?.textContent).toBe('Lake');
   expect(row.querySelector('strong')?.textContent).toBe('North <Lake>');
 });
+
+it('honours a query typed before wiring and highlights after a case-expanded prefix', () => {
+  document.body.innerHTML = '<input value="lake"><div id="results"></div>';
+  const input = document.querySelector('input')!, results = document.querySelector('div')!;
+  const nodes: NodeV2[] = [{ id: 'a', label: 'İzmir Lake', lastSeen: 1,
+    lat: 45, lng: -80, role: 'repeater', observer: false }];
+  wireNodeSearch({ input, results, metrics: results, search: q => searchNodes(nodes, q),
+    select: vi.fn(), dismiss: vi.fn() });
+  expect(results.querySelector('mark')?.textContent).toBe('Lake');
+  expect(results.querySelector('strong')?.textContent).toBe('İzmir Lake');
+});
