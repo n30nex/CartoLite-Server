@@ -598,7 +598,12 @@ test('focuses recent route neighbors and clears selection on the map', async ({ 
   }
 
   const beforeWheel=Number(await map.getAttribute('data-camera-zoom'));
-  await page.mouse.move(box.x + 30, box.y + 100);
+  // The Scopes shortcut occupies (30, 100) on phones. Exercise the map
+  // itself, clear of fixed controls and both inspector layouts.
+  const wheelPoint = { x: box.x + box.width * 0.15, y: box.y + box.height * 0.45 };
+  await expect.poll(() => canvas.evaluate((element, { x, y }) =>
+    document.elementFromPoint(x, y) === element, wheelPoint)).toBe(true);
+  await page.mouse.move(wheelPoint.x, wheelPoint.y);
   await page.mouse.wheel(0, -120);
   await expect.poll(()=>map.getAttribute('data-camera-zoom').then(Number)).toBeGreaterThan(beforeWheel);
   await expect(map).toHaveAttribute('data-camera-moving','false');
