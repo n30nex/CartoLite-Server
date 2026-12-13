@@ -118,7 +118,7 @@ jobs:
       - run: node scripts/report-frontend-size.mjs web/dist
 
   container:
-    name: Container integration, browser, privacy, and scan (${{ matrix.arch }})
+    name: Native integration, privacy, upgrade and scan (${{ matrix.arch }})
     needs: [backend, frontend]
     strategy:
       fail-fast: false
@@ -129,8 +129,6 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    # Full baseline took 44 minutes; retain headroom for the new visual suite.
-    # Added repeated Terminal startup checks; individual test and performance limits remain unchanged.
     timeout-minutes: 55
     permissions:
       contents: read
@@ -146,11 +144,6 @@ jobs:
           node-version: 24.22.1
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - working-directory: web
-        if: matrix.arch == 'amd64'
-        run: |
-          npm ci
-          docker pull mcr.microsoft.com/playwright:v1.61.1-noble@sha256:5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Read build identity
         id: identity
@@ -205,188 +198,6 @@ jobs:
           bash scripts/publish-fixture.sh cartolite-server-mqtt testdata/synthetic-live.ndjson
           bash scripts/integration-smoke.sh http://127.0.0.1:39476 artifacts/integration cartolite-server-mqtt
           bash scripts/performance-smoke.sh http://127.0.0.1:39476 cartolite-server-mqtt
-      - name: Terminal geography on mobile WebKit
-        if: matrix.arch == 'amd64'
-        working-directory: web
-        env:
-          CARTOLITE_BASE_URL: http://127.0.0.1:39476
-          PLAYWRIGHT_HTML_OUTPUT_DIR: terminal-startup-playwright-report
-        run: bash ../scripts/browser-ci.sh terminal.spec.ts --project mobile-webkit --grep 'Terminal keeps geographic controls' --repeat-each 3 --retries 0 --output terminal-startup-test-results
-      - name: First mesh paint with a blocked provider
-        if: matrix.arch == 'amd64'
-        working-directory: web
-        env:
-          PLAYWRIGHT_HTML_OUTPUT_DIR: first-paint-playwright-report
-        run: bash ../scripts/browser-ci.sh first-paint.spec.ts --retries 0 --output first-paint-test-results
-      - name: Preserve first paint timings and search review
-        if: always() && matrix.arch == 'amd64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cartolite-server-first-paint-review
-          path: |
-            web/first-paint-test-results/
-            web/first-paint-playwright-report/
-          retention-days: 7
-      - name: UI audit and recovery regressions
-        if: matrix.arch == 'amd64'
-        working-directory: web
-        env:
-          PLAYWRIGHT_HTML_OUTPUT_DIR: ux-audit-playwright-report
-        run: bash ../scripts/browser-ci.sh animation-performance.spec.ts ui-audit.spec.ts scopes.spec.ts --output ux-audit-test-results
-      - name: Preserve UI audit screenshots for early review
-        if: always() && matrix.arch == 'amd64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cartolite-server-ui-audit
-          retention-days: 30
-          path: |
-            web/ux-audit-test-results/
-            web/ux-audit-playwright-report/
-      - name: Terrain controls and saved preferences before the full browser suite
-        if: matrix.arch == 'amd64'
-        working-directory: web
-        env:
-          CARTOLITE_BASE_URL: http://127.0.0.1:39476
-          PLAYWRIGHT_HTML_OUTPUT_DIR: startup-playwright-report
-        run: bash ../scripts/browser-ci.sh dock-terrain.spec.ts --project desktop --repeat-each 3 --retries 0 --output startup-test-results
-      - name: Preserve startup diagnostics
-        if: always() && matrix.arch == 'amd64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cartolite-server-startup-review
-          path: |
-            web/startup-test-results/
-            web/startup-playwright-report/
-            web/terminal-startup-test-results/
-            web/terminal-startup-playwright-report/
-          retention-days: 7
-      - name: Operator page choices on desktop and phones
-        if: matrix.arch == 'amd64'
-        working-directory: web
-        env:
-          PLAYWRIGHT_HTML_OUTPUT_DIR: page-options-playwright-report
-        run: bash ../scripts/browser-ci.sh page-options.spec.ts --retries 0 --output page-options-test-results
-      - name: Preserve page selection evidence
-        if: always() && matrix.arch == 'amd64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cartolite-server-page-options-review
-          overwrite: true
-          path: |
-            web/page-options-test-results/
-            web/page-options-playwright-report/
-      - name: Visual polish framing, navigation and recovery
-        if: matrix.arch == 'amd64'
-        working-directory: web
-        env:
-          PLAYWRIGHT_HTML_OUTPUT_DIR: polish-playwright-report
-        run: bash ../scripts/browser-ci.sh visual-polish.spec.ts theme-cohesion.spec.ts --retries 0 --output polish-test-results
-      - name: Preserve visual polish evidence
-        if: always() && matrix.arch == 'amd64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: visual-polish-${{ github.sha }}
-          path: |
-            web/polish-test-results/
-            web/polish-playwright-report/
-      - name: Chronoscope live time, interaction and scale
-        if: matrix.arch == 'amd64'
-        working-directory: web
-        env:
-          PLAYWRIGHT_HTML_OUTPUT_DIR: chrono-playwright-report
-        run: bash ../scripts/browser-ci.sh chronoscope.spec.ts --retries 0 --output chrono-test-results
-      - name: Preserve Chronoscope evidence
-        if: always() && matrix.arch == 'amd64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cartolite-server-chronoscope-review
-          retention-days: 7
-          path: |
-            web/chrono-test-results/
-            web/chrono-playwright-report/
-      - name: Pachinko physics, type buckets and responsive drawing
-        if: matrix.arch == 'amd64'
-        working-directory: web
-        env:
-          PLAYWRIGHT_HTML_OUTPUT_DIR: pachinko-playwright-report
-        run: bash ../scripts/browser-ci.sh pachinko.spec.ts --retries 0 --output pachinko-test-results
-      - name: Preserve Pachinko evidence
-        if: always() && matrix.arch == 'amd64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cartolite-server-pachinko-review
-          retention-days: 7
-          path: |
-            web/pachinko-test-results/
-            web/pachinko-playwright-report/
-      - name: Firehose physics, GPU presentation and recovery
-        if: matrix.arch == 'amd64'
-        working-directory: web
-        env:
-          PLAYWRIGHT_HTML_OUTPUT_DIR: firehose-playwright-report
-        run: bash ../scripts/browser-ci.sh firehose.spec.ts --retries 0 --output firehose-test-results
-      - name: Preserve Firehose evidence
-        if: always() && matrix.arch == 'amd64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cartolite-server-firehose-review
-          retention-days: 7
-          path: |
-            web/firehose-test-results/
-            web/firehose-playwright-report/
-      - name: Long-session resource and background checks
-        if: matrix.arch == 'amd64'
-        working-directory: web
-        env:
-          PLAYWRIGHT_HTML_OUTPUT_DIR: session-playwright-report
-        run: bash ../scripts/browser-ci.sh long-session.spec.ts --project desktop --retries 0 --output session-test-results
-      - name: Preserve long-session diagnostics
-        if: always() && matrix.arch == 'amd64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cartolite-server-session-review
-          retention-days: 3
-          path: |
-            web/session-test-results/
-            web/session-playwright-report/
-      - name: Terminal presentation and isolation
-        if: matrix.arch == 'amd64'
-        working-directory: web
-        env:
-          PLAYWRIGHT_HTML_OUTPUT_DIR: terminal-playwright-report
-        run: bash ../scripts/browser-ci.sh terminal.spec.ts --output terminal-test-results
-      - name: Preserve Terminal review screenshots
-        if: always() && matrix.arch == 'amd64'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cartolite-server-terminal-review
-          retention-days: 30
-          path: |
-            web/terminal-test-results/
-            web/terminal-playwright-report/
-      - name: Worldwide and terrain regressions
-        if: matrix.arch == 'amd64'
-        working-directory: web
-        env:
-          CARTOLITE_BASE_URL: http://127.0.0.1:39476
-          PLAYWRIGHT_HTML_OUTPUT_DIR: focused-playwright-report
-        run: bash ../scripts/browser-ci.sh --grep '@terrain|@world|@regions' --output focused-test-results
-      - name: Complete desktop and mobile browser suite
-        if: matrix.arch == 'amd64'
-        working-directory: web
-        env:
-          CARTOLITE_BASE_URL: http://127.0.0.1:39476
-        shell: bash
-        run: |
-          (
-            while true; do
-              FIXTURE_DELAY_SECONDS=0.04 bash ../scripts/publish-fixture.sh cartolite-server-mqtt ../testdata/synthetic-live.ndjson
-              sleep 0.25
-            done
-          ) &
-          publisher_pid=$!
-          trap 'kill "$publisher_pid" >/dev/null 2>&1 || true' EXIT
-          bash ../scripts/browser-ci.sh --grep-invert '@first-paint|Visual polish|Theme cohesion|long session|Firehose|Pachinko|Chronoscope|UI audit|@animation-perf|@scopes|@terrain|@world|@regions|Terminal|unavailable character readback'
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
@@ -404,6 +215,22 @@ jobs:
             "$RUNNER_TEMP/cartolite-upgrade-base"
       - name: Verify Compose installation and upgrade from 0.4.1
         run: bash scripts/compose-smoke.sh cartolite-server:ci "$GITHUB_SHA" cartolite-server:upgrade-base
+      - name: Freeze the AMD64 image for independent browser suites
+        if: matrix.arch == 'amd64'
+        run: |
+          mkdir -p "$RUNNER_TEMP/browser"
+          cd "$RUNNER_TEMP/browser"
+          docker save cartolite-server:ci -o image.tar
+          docker image inspect -f '{{.Id}}' cartolite-server:ci > image-id
+          sha256sum image.tar image-id > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.arch == 'amd64'
+        with:
+          name: world-browser-image
+          path: ${{ runner.temp }}/browser/
+          overwrite: true
+          retention-days: 1
+          if-no-files-found: error
       - name: Log in to GHCR
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
@@ -438,7 +265,7 @@ jobs:
           name: candidate-${{ matrix.arch }}
           path: artifacts/candidate/${{ matrix.arch }}.txt
           overwrite: true
-      - name: Preserve browser and integration evidence
+      - name: Preserve native integration evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -447,6 +274,260 @@ jobs:
           path: |
             artifacts/integration/
             artifacts/compose/
+      - if: always()
+        run: |
+          docker rm -f cartolite cartolite-server-mqtt >/dev/null 2>&1 || true
+          docker network rm cartolite-server-ci >/dev/null 2>&1 || true
+
+  browser:
+    name: Browser and synthetic traffic (${{ matrix.suite }})
+    needs: container
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [startup, audit, scenes, sessions, journeys]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.1
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - working-directory: web
+        run: |
+          npm ci
+          docker pull mcr.microsoft.com/playwright:v1.61.1-noble@sha256:5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48
+      - name: Load the exact AMD64 image checked by the native runner
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name world-browser-image --dir "$RUNNER_TEMP/image"
+          cd "$RUNNER_TEMP/image"
+          sha256sum -c SHA256SUMS
+          docker load -i image.tar
+          test "$(docker image inspect -f '{{.Id}}' cartolite-server:ci)" = "$(cat image-id)"
+          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' cartolite-server:ci)" = "$GITHUB_SHA"
+      - name: Start synthetic MQTT and server
+        run: |
+          docker network create cartolite-server-ci
+          docker volume create cartolite-server-ci-data
+          docker run -d --name cartolite-server-mqtt --network cartolite-server-ci \
+            --mount type=bind,source="$PWD/testdata/mosquitto.conf",target=/mosquitto/config/mosquitto.conf,readonly \
+            eclipse-mosquitto:2.0.22
+          docker run -d --name cartolite --network cartolite-server-ci \
+            -p 127.0.0.1:39476:8080 --read-only --cap-drop ALL \
+            --security-opt no-new-privileges:true --memory 256m \
+            --mount source=cartolite-server-ci-data,target=/data \
+            -e MQTT_BROKER_URL=tcp://cartolite-server-mqtt:1883 \
+            -e MQTT_TOPIC=meshcore/# -e MQTT_CLIENT_ID=cartolite-server-ci \
+            -e EXTRA_PAGES=terminal,chronoscope,firehose,pachinko \
+            cartolite-server:ci
+          for _ in $(seq 1 90); do
+            curl --fail --silent http://127.0.0.1:39476/readyz >/dev/null && exit 0
+            sleep 1
+          done
+          docker logs cartolite
+          exit 1
+      - run: |
+          bash scripts/publish-fixture.sh cartolite-server-mqtt testdata/synthetic-live.ndjson
+          bash scripts/integration-smoke.sh http://127.0.0.1:39476 artifacts/integration cartolite-server-mqtt
+      - name: Terminal geography on mobile WebKit
+        if: matrix.suite == 'startup'
+        working-directory: web
+        env:
+          CARTOLITE_BASE_URL: http://127.0.0.1:39476
+          PLAYWRIGHT_HTML_OUTPUT_DIR: terminal-startup-playwright-report
+        run: bash ../scripts/browser-ci.sh terminal.spec.ts --project mobile-webkit --grep 'Terminal keeps geographic controls' --repeat-each 3 --retries 0 --output terminal-startup-test-results
+      - name: First mesh paint with a blocked provider
+        if: matrix.suite == 'startup'
+        working-directory: web
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: first-paint-playwright-report
+        run: bash ../scripts/browser-ci.sh first-paint.spec.ts --retries 0 --output first-paint-test-results
+      - name: Preserve first paint timings and search review
+        if: always() && matrix.suite == 'startup'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cartolite-server-first-paint-review
+          path: |
+            web/first-paint-test-results/
+            web/first-paint-playwright-report/
+          retention-days: 7
+      - name: UI audit and recovery regressions
+        if: matrix.suite == 'audit'
+        working-directory: web
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: ux-audit-playwright-report
+        run: bash ../scripts/browser-ci.sh animation-performance.spec.ts ui-audit.spec.ts scopes.spec.ts --output ux-audit-test-results
+      - name: Preserve UI audit screenshots for early review
+        if: always() && matrix.suite == 'audit'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cartolite-server-ui-audit
+          retention-days: 30
+          path: |
+            web/ux-audit-test-results/
+            web/ux-audit-playwright-report/
+      - name: Terrain controls and saved preferences before the full browser suite
+        if: matrix.suite == 'startup'
+        working-directory: web
+        env:
+          CARTOLITE_BASE_URL: http://127.0.0.1:39476
+          PLAYWRIGHT_HTML_OUTPUT_DIR: startup-playwright-report
+        run: bash ../scripts/browser-ci.sh dock-terrain.spec.ts --project desktop --repeat-each 3 --retries 0 --output startup-test-results
+      - name: Preserve startup diagnostics
+        if: always() && matrix.suite == 'startup'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cartolite-server-startup-review
+          path: |
+            web/startup-test-results/
+            web/startup-playwright-report/
+            web/terminal-startup-test-results/
+            web/terminal-startup-playwright-report/
+          retention-days: 7
+      - name: Operator page choices on desktop and phones
+        if: matrix.suite == 'startup'
+        working-directory: web
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: page-options-playwright-report
+        run: bash ../scripts/browser-ci.sh page-options.spec.ts --retries 0 --output page-options-test-results
+      - name: Preserve page selection evidence
+        if: always() && matrix.suite == 'startup'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cartolite-server-page-options-review
+          overwrite: true
+          path: |
+            web/page-options-test-results/
+            web/page-options-playwright-report/
+      - name: Visual polish framing, navigation and recovery
+        if: matrix.suite == 'audit'
+        working-directory: web
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: polish-playwright-report
+        run: bash ../scripts/browser-ci.sh visual-polish.spec.ts theme-cohesion.spec.ts --retries 0 --output polish-test-results
+      - name: Preserve visual polish evidence
+        if: always() && matrix.suite == 'audit'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-polish-${{ github.sha }}
+          path: |
+            web/polish-test-results/
+            web/polish-playwright-report/
+      - name: Chronoscope live time, interaction and scale
+        if: matrix.suite == 'scenes'
+        working-directory: web
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: chrono-playwright-report
+        run: bash ../scripts/browser-ci.sh chronoscope.spec.ts --retries 0 --output chrono-test-results
+      - name: Preserve Chronoscope evidence
+        if: always() && matrix.suite == 'scenes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cartolite-server-chronoscope-review
+          retention-days: 7
+          path: |
+            web/chrono-test-results/
+            web/chrono-playwright-report/
+      - name: Pachinko physics, type buckets and responsive drawing
+        if: matrix.suite == 'scenes'
+        working-directory: web
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: pachinko-playwright-report
+        run: bash ../scripts/browser-ci.sh pachinko.spec.ts --retries 0 --output pachinko-test-results
+      - name: Preserve Pachinko evidence
+        if: always() && matrix.suite == 'scenes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cartolite-server-pachinko-review
+          retention-days: 7
+          path: |
+            web/pachinko-test-results/
+            web/pachinko-playwright-report/
+      - name: Firehose physics, GPU presentation and recovery
+        if: matrix.suite == 'scenes'
+        working-directory: web
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: firehose-playwright-report
+        run: bash ../scripts/browser-ci.sh firehose.spec.ts --retries 0 --output firehose-test-results
+      - name: Preserve Firehose evidence
+        if: always() && matrix.suite == 'scenes'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cartolite-server-firehose-review
+          retention-days: 7
+          path: |
+            web/firehose-test-results/
+            web/firehose-playwright-report/
+      - name: Long-session resource and background checks
+        if: matrix.suite == 'sessions'
+        working-directory: web
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: session-playwright-report
+        run: bash ../scripts/browser-ci.sh long-session.spec.ts --project desktop --retries 0 --output session-test-results
+      - name: Preserve long-session diagnostics
+        if: always() && matrix.suite == 'sessions'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cartolite-server-session-review
+          retention-days: 3
+          path: |
+            web/session-test-results/
+            web/session-playwright-report/
+      - name: Terminal presentation and isolation
+        if: matrix.suite == 'startup'
+        working-directory: web
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: terminal-playwright-report
+        run: bash ../scripts/browser-ci.sh terminal.spec.ts --output terminal-test-results
+      - name: Preserve Terminal review screenshots
+        if: always() && matrix.suite == 'startup'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cartolite-server-terminal-review
+          retention-days: 30
+          path: |
+            web/terminal-test-results/
+            web/terminal-playwright-report/
+      - name: Worldwide and terrain regressions
+        if: matrix.suite == 'scenes'
+        working-directory: web
+        env:
+          CARTOLITE_BASE_URL: http://127.0.0.1:39476
+          PLAYWRIGHT_HTML_OUTPUT_DIR: focused-playwright-report
+        run: bash ../scripts/browser-ci.sh --grep '@terrain|@world|@regions' --output focused-test-results
+      - name: Complete desktop and mobile browser suite
+        if: matrix.suite == 'journeys'
+        working-directory: web
+        env:
+          CARTOLITE_BASE_URL: http://127.0.0.1:39476
+        shell: bash
+        run: |
+          (
+            while true; do
+              FIXTURE_DELAY_SECONDS=0.04 bash ../scripts/publish-fixture.sh cartolite-server-mqtt ../testdata/synthetic-live.ndjson
+              sleep 0.25
+            done
+          ) &
+          publisher_pid=$!
+          trap 'kill "$publisher_pid" >/dev/null 2>&1 || true' EXIT
+          bash ../scripts/browser-ci.sh --grep-invert '@first-paint|Visual polish|Theme cohesion|long session|Firehose|Pachinko|Chronoscope|UI audit|@animation-perf|@scopes|@terrain|@world|@regions|Terminal|unavailable character readback'
+      - name: Preserve browser and integration evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cartolite-server-browser-${{ matrix.suite }}
+          overwrite: true
+          path: |
+            artifacts/integration/
             web/test-results/
             web/playwright-report/
             web/focused-test-results/
@@ -463,7 +544,7 @@ jobs:
   publish:
     name: Assemble and attest tested platform digests
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [container]
+    needs: [container, browser]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -541,7 +622,7 @@ jobs:
   required:
     name: CI / Required
     if: ${{ always() && !(github.event_name == 'workflow_dispatch' && inputs.refresh_dependencies) }}
-    needs: [backend, frontend, container, publish, public-install]
+    needs: [backend, frontend, container, browser, publish, public-install]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -552,11 +633,12 @@ jobs:
         env:
           BACKEND: ${{ needs.backend.result }}
           FRONTEND: ${{ needs.frontend.result }}
+          BROWSER: ${{ needs.browser.result }}
           CONTAINER: ${{ needs.container.result }}
           PUBLISH: ${{ needs.publish.result }}
           PUBLIC_INSTALL: ${{ needs.public-install.result }}
         run: |
-          test "$BACKEND" = success -a "$FRONTEND" = success -a "$CONTAINER" = success
+          test "$BACKEND" = success -a "$FRONTEND" = success -a "$CONTAINER" = success -a "$BROWSER" = success
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             test "$PUBLISH" = success -a "$PUBLIC_INSTALL" = success
           fi

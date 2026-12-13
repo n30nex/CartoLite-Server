@@ -80,7 +80,6 @@ const TERRAIN_SOURCE_ID = 'mapzen-dem';
 const HILLSHADE_SOURCE_ID = 'mapzen-hillshade-dem';
 const TERRAIN_TILES = 'https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png';
 const TERRAIN_CREDIT = 'Terrain <a href="https://registry.opendata.aws/terrain-tiles/">Mapzen</a> · <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Sources</a> · <a href="https://open.canada.ca/en/open-government-licence-canada">Open Government Licence – Canada</a>';
-const ROUTE_DETAIL_SOURCE_ID = 'route-details';
 const ROUTE_FOCUS_SOURCE_ID = 'route-focus';
 const FOLLOW_SOURCE_ID = 'live-follow-activity';
 export const HEATMAP_LAYER_IDS = PACKET_KINDS.map((kind) => `activity-heat-${kind.toLowerCase()}`);
@@ -196,6 +195,7 @@ export class LiveMap {
   #routeHeat = new Map<string, { endpointIDs: string[]; score: number; kind: PacketKind }>();
   #heatEpoch = 0;
   #routeDataDirty = true;
+  #hasFocusGeometry = false;
   #routeHydrating = false;
   #routeHydrationEpoch = 0;
   #routeHydrationTimer?: number;
@@ -239,6 +239,7 @@ export class LiveMap {
   #freshnessTimer: number;
   private renderEpoch = 0;
   private renderingScheduled = false;
+  private afterFirstPaint?: () => void;
   private renderingSources = new Set<string>();
   #layersReady = false;
 
@@ -275,6 +276,8 @@ export class LiveMap {
     this.container.dataset.routeSourceRevision = '0';
     this.container.dataset.exactRoutesLoaded = 'false';
     this.container.dataset.exactRoutesReady = 'false';
+    // Keep mobile startup to a single tile worker.
+    if (lowPower) maplibregl.setWorkerCount(1);
     this.map = new maplibregl.Map({
       container: this.container,
       style: cartoVectorStyle(undefined, this.#appearance.basemap),
@@ -397,7 +400,7 @@ export class LiveMap {
     if (routeFeatureIDs.size > 0) {
       for (const routeID of routeFeatureIDs) this.#dirtyRouteIDs.add(routeID);
       this.#routeDataDirty = true;
-      if (!this.#routeHydrating && this.map.getSource(ROUTE_DETAIL_SOURCE_ID)) this.#scheduleRouteHydration();
+      this.#scheduleRouteHydration();
     }
     if (heatNodeIDs.size > 0) {
       if (this.#heatmapVisible) this.#updateHeatFeatures([...heatNodeIDs]);
@@ -413,6 +416,7 @@ export class LiveMap {
   }
 
   #resetSources(state: Readonly<StateV2>): void {
+    const firstSnapshot = this.container.dataset.snapshot === 'pending';
     this.container.dataset.snapshot = 'ready';
     const now = trafficNow();
     this.#nodesByID = new Map(state.nodes.map((node) => [node.id, node]));
@@ -443,7 +447,8 @@ export class LiveMap {
 
     this.#updateFocusData();
     if (this.#selectedNodeID) this.#applyFocusState(false);
-    this.markRendering();
+    if (firstSnapshot) this.afterFirstPaint = () => this.#installRoleDetail();
+    this.markRendering(firstSnapshot && !this.#clustersVisible ? [NODE_SOURCE_ID] : undefined);
   }
 
   #updateNodeFeatures(ids: readonly string[]): boolean {
@@ -459,8 +464,7 @@ export class LiveMap {
   }
 
   #hydrateRouteSource(now = trafficNow()): void {
-    const detailSource = this.map.getSource(ROUTE_DETAIL_SOURCE_ID) as GeoJSONSource | undefined;
-    if (!detailSource) return;
+    if (!this.#layersReady) return;
     if (this.#routeHydrationTimer !== undefined) {
       window.clearTimeout(this.#routeHydrationTimer);
       this.#routeHydrationTimer = undefined;
@@ -481,7 +485,7 @@ export class LiveMap {
     this.markRendering();
 
     const active = (): boolean => hydrationEpoch === this.#routeHydrationEpoch
-      && Boolean(this.map.getSource(ROUTE_DETAIL_SOURCE_ID));
+      && this.#layersReady && !this.#destroyed;
     const fail = (error: unknown): void => {
       if (!active()) return;
       this.#routeHydrating = false;
@@ -496,14 +500,9 @@ export class LiveMap {
       this.#routeHydrating = false;
       this.container.dataset.routeHydrating = 'false';
       this.#trackExactRouteReadiness(hydrationEpoch);
-      if (this.#routeDataDirty) {
-        this.#emitRouteWindowChange();
-        this.markRendering(this.routesVisible ? [ROUTE_DETAIL_SOURCE_ID] : undefined);
-        this.#scheduleRouteHydration();
-        return;
-      }
       this.#emitRouteWindowChange();
-      this.markRendering(this.routesVisible ? [ROUTE_DETAIL_SOURCE_ID] : undefined);
+      this.markRendering();
+      if (this.#routeDataDirty) this.#scheduleRouteHydration();
     };
     void buildRouteSourceCollections(
       allRoutes,
@@ -545,7 +544,7 @@ export class LiveMap {
       // serves selected-neighbour hit targets only and may stay unloaded while hidden.
       const detailNeeded = this.routesVisible && this.#selectedNodeID !== null;
       const sourceReady = this.container.dataset.exactRoutesLoaded === 'true'
-        && (!detailNeeded || (Boolean(this.map.getSource(ROUTE_DETAIL_SOURCE_ID)) && this.map.isSourceLoaded(ROUTE_DETAIL_SOURCE_ID)));
+        && (!detailNeeded || (Boolean(this.map.getSource(ROUTE_FOCUS_SOURCE_ID)) && this.map.isSourceLoaded(ROUTE_FOCUS_SOURCE_ID)));
       if (!sourceReady || this.#routeHydrating) {
         settledFrames = 0;
         window.requestAnimationFrame(settle);
@@ -563,7 +562,7 @@ export class LiveMap {
 
   #scheduleRouteHydration(): void {
     if (this.#routeHydrationTimer !== undefined || this.#routeHydrating || !this.#routeDataDirty) return;
-    if (!this.map.getSource(ROUTE_DETAIL_SOURCE_ID)) return;
+    if (!this.#layersReady || this.#destroyed) return;
     const delay = routeHydrationDelay(this.#lastRouteHydrationAt, performance.now());
     this.#routeHydrationTimer = window.setTimeout(() => {
       this.#routeHydrationTimer = undefined;
@@ -973,19 +972,18 @@ export class LiveMap {
       this.container.dataset.routeToggleApplyMs = (performance.now() - started).toFixed(1);
       return;
     }
-    const detailSource = this.map.getSource(ROUTE_DETAIL_SOURCE_ID) as GeoJSONSource | undefined;
-    const needsHydration = visible && this.#routeDataDirty && Boolean(detailSource);
+    const needsHydration = visible && this.#routeDataDirty;
     this.#updateTerrainRoutes();
     const maxAge = this.#effectiveRouteAgeMS();
-    const visualApplied = detailSource
-      ? applyRouteVisibilityForZoom(this.map, visible && this.#selectedNodeID !== null, maxAge, this.map.getZoom())
-      : false;
-    const hitApplied = this.#selectedNodeID !== null && applyRouteHitLayerVisibility(this.map, visible);
-    const neighborsApplied = this.#selectedNodeID !== null && applyNeighborRingVisibility(this.map, visible);
+    applyRouteVisibilityForZoom(this.map, visible && this.#selectedNodeID !== null, maxAge, this.map.getZoom());
+    if (this.#selectedNodeID !== null) {
+      applyRouteHitLayerVisibility(this.map, visible);
+      applyNeighborRingVisibility(this.map, visible);
+    }
     if (needsHydration) this.#hydrateRouteSource();
     if (!visible) this.#clearRouteInspection();
     if (!visible) this.map.getCanvas().style.cursor = '';
-    if (!needsHydration && (visualApplied || Boolean(detailSource) || hitApplied || neighborsApplied)) this.markRendering();
+    if (!needsHydration) this.markRendering();
     this.container.dataset.routeToggleApplyMs = (performance.now() - started).toFixed(1);
   }
 
@@ -1200,7 +1198,30 @@ export class LiveMap {
     this.#options.onRouteRepresentationChange?.(representation);
   };
 
+  // Render point geometry before paying for canvas readback, sprite
+  // registration and an extra symbol bucket. Overview maps need none of it.
+  #installRoleDetail(): void {
+    if (!this.#layersReady || this.#destroyed || this.map.getZoom() < 10
+      || this.container.dataset.snapshot !== 'ready' || document.documentElement.hasAttribute('data-terminal')
+      || this.map.getLayer(STATION_ICONS) || !this.map.getLayer(NODE_LABEL_LAYER_ID)) return;
+    const focusIDs = this.#selectedNodeID ? [this.#selectedNodeID, ...this.#neighborNodeIDs] : [];
+    installStationIcons(this.map);
+    this.map.addLayer({
+      id: STATION_ICONS, type: 'symbol', source: NODE_SOURCE_ID, minzoom: 10,
+      filter: NODE_BASE_FILTER,
+      layout: {
+        'icon-image': ['concat', 'station-', ['get', 'role']],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .51, 13, .69, 17, .84],
+        'icon-allow-overlap': true, 'icon-ignore-placement': true,
+        'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
+        'symbol-sort-key': ['-', 100, ['get', 'labelPriority']],
+      },
+      paint: { 'icon-opacity': nodeOpacity(this.#selectedNodeID !== null, focusIDs) },
+    }, NODE_LABEL_LAYER_ID);
+  }
+
   #handleZoomEnd = (): void => {
+    this.#installRoleDetail();
     if (!this.#layersReady) {
       this.#emitRouteWindowChange();
       return;
@@ -1253,7 +1274,7 @@ export class LiveMap {
     }
     if (!changed) return;
     this.#routeDataDirty = true;
-    if (!this.#routeHydrating && this.map.getSource(ROUTE_DETAIL_SOURCE_ID)) this.#hydrateRouteSource(now);
+    if (!this.#routeHydrating && this.#layersReady) this.#hydrateRouteSource(now);
   }
 
   #applyRouteTimeState(now = trafficNow(), refreshClock = false): void {
@@ -1296,7 +1317,6 @@ export class LiveMap {
         'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 3, 0.78, 7, 0.68, 10, 0.46, 14, 0.22, 16, 0.12]
       }
     }));
-    this.map.addSource(ROUTE_DETAIL_SOURCE_ID, { type: 'geojson', data: EMPTY_LINES, maxzoom: 16 });
     this.map.addSource(ROUTE_FOCUS_SOURCE_ID, { type: 'geojson', data: EMPTY_LINES, maxzoom: 16 });
     this.#applyRouteTimeState(trafficNow(), true);
     const exactVisibility = this.routesVisible && this.#selectedNodeID !== null ? 'visible' : 'none';
@@ -1542,21 +1562,6 @@ export class LiveMap {
         'circle-opacity': nodeCoreOpacity(false, [])
       }
     });
-    if (!document.documentElement.hasAttribute('data-terminal')) {
-      installStationIcons(this.map);
-      this.map.addLayer({
-        id: STATION_ICONS, type: 'symbol', source: NODE_SOURCE_ID, minzoom: 10,
-        filter: NODE_BASE_FILTER,
-        layout: {
-          'icon-image': ['concat', 'station-', ['get', 'role']],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .51, 13, .69, 17, .84],
-          'icon-allow-overlap': true, 'icon-ignore-placement': true,
-          'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
-          'symbol-sort-key': ['-', 100, ['get', 'labelPriority']],
-        },
-        paint: { 'icon-opacity': nodeOpacity(false, []) },
-      });
-    }
     this.map.addLayer({
       id: NODE_LABEL_LAYER_ID,
       type: 'symbol',
@@ -1691,6 +1696,9 @@ export class LiveMap {
       this.renderingSources.clear();
       this.renderingScheduled = false;
       this.container.dataset.renderState = 'idle';
+      const afterPaint = this.afterFirstPaint;
+      this.afterFirstPaint = undefined;
+      afterPaint?.();
     };
     window.requestAnimationFrame(settle);
   }
@@ -1765,7 +1773,12 @@ export class LiveMap {
     this.#neighborNodeIDs = neighborNodeIDs(routes, this.#selectedNodeID);
     this.container.dataset.neighborRouteCount = String(routes.length);
     const focusSource = this.map.getSource(ROUTE_FOCUS_SOURCE_ID) as GeoJSONSource | undefined;
-    if (focusSource) focusSource.setData(routeCollection(routes, this.#nodesByID, now, maxAge));
+    // Do not send an empty FeatureCollection to the worker on every live
+    // update. Still clear previously selected neighbours exactly once.
+    if (focusSource && (routes.length || this.#hasFocusGeometry)) {
+      focusSource.setData(routeCollection(routes, this.#nodesByID, now, maxAge));
+      this.#hasFocusGeometry = routes.length > 0;
+    }
     this.container.dataset.focusedRouteCount = String(routes.length);
     const stateLabel = this.#selectedNodeID ? this.#nodesByID.get(this.#selectedNodeID)?.label : undefined;
     if (stateLabel) this.#selectedNodeLabel = stateLabel;

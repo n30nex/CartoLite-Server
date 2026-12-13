@@ -331,6 +331,7 @@ export class PacketAnimator {
     this.#lowPowerQuery.addEventListener('change', this.#handleLowPowerChange);
     this.map.on('resize', this.resize);
     this.map.on('move', this.#handleMapMove);
+    this.map.on('moveend', this.#handleMapMove);
     this.map.on('terrain', this.#handleMapMove);
     this.map.on('sourcedata', this.#handleTerrainData);
     this.resize();
@@ -427,6 +428,7 @@ export class PacketAnimator {
     this.#lowPowerQuery.removeEventListener('change', this.#handleLowPowerChange);
     this.map.off('resize', this.resize);
     this.map.off('move', this.#handleMapMove);
+    this.map.off('moveend', this.#handleMapMove);
     this.map.off('terrain', this.#handleMapMove);
     this.map.off('sourcedata', this.#handleTerrainData);
     this.projection.reset();
@@ -554,8 +556,14 @@ export class PacketAnimator {
       this.#nodeWakes = liveWakes;
       this.#residueContentDirty = true;
     }
-    this.#renderResidueCache(now);
-    this.#drawResidueCache();
+    // Camera motion invalidates every trail projection. Keep live cores,
+    // arrivals and sound on their own timeline. Rebuild afterglow at rest.
+    const movingTerrain = !this.#reducedMotion && displayPreferences().quality !== 'high'
+      && this.projection.enabled() && this.map.isMoving?.();
+    if (!movingTerrain) {
+      this.#renderResidueCache(now);
+      this.#drawResidueCache();
+    }
     this.#context.save();
     // Source-over preserves packet hue during bursts; additive blending made
     // overlapping cyan and amber effects wash out to white.

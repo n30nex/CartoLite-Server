@@ -27,6 +27,9 @@ test.describe('@first-paint', () => {
         const map = (e as CustomEvent).detail.view.map;
         const check = () => {
           if (!map.getLayer('nodes') || !map.queryRenderedFeatures({ layers: ['nodes'] }).length) return;
+          // Overview needs point geometry only. It must not allocate street
+          // sprites or a GeoJSON copy of the historical line mesh.
+          if (map.getSource('route-details') || map.hasImage('station-repeater')) performance.mark('fixture:extra-detail');
           performance.mark('cartolite:nodes-rendered');
           map.off('render', check);
         };
@@ -66,6 +69,7 @@ test.describe('@first-paint', () => {
       const marks = await page.evaluate(() => Object.fromEntries(
         performance.getEntriesByType('mark').filter(m => m.name.startsWith('cartolite:')).map(m => [m.name, Math.round(m.startTime)])
       ));
+      expect(await page.evaluate(() => performance.getEntriesByName('fixture:extra-detail').length)).toBe(0);
       console.log('First mesh paint with provider held', info.project.name, marks);
       await info.attach('first-paint-ms', { body: JSON.stringify(marks), contentType: 'application/json' });
     } finally {
