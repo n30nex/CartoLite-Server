@@ -52,7 +52,7 @@ func Load(version, gitSHA string) (Config, error) {
 		return Config{}, err
 	}
 	if c.MQTTClientID == "" {
-		c.MQTTClientID, err = defaultClientID()
+		c.MQTTClientID, err = NewClientID()
 		if err != nil {
 			return Config{}, err
 		}

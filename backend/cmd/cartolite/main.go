@@ -25,6 +25,9 @@ var (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "doctor" {
+		os.Exit(doctor(os.Stdout, 20*time.Second))
+	}
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		url := "http://127.0.0.1:8080/healthz"
 		if len(os.Args) > 2 {

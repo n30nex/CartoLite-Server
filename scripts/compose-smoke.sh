@@ -98,4 +98,17 @@ for page in terminal chronoscope firehose; do
 done
 jq '. + {optionalPagesVerified:true}' "$output/verification.json" > "$scratch/verification.json"
 cp "$scratch/verification.json" "$output/verification.json"
+# A separate clean session must neither evict the server nor expose messages.
+"${compose[@]}" exec -T cartolite /cartolite doctor > "$scratch/doctor.txt" &
+doctor_pid=$!
+for _ in $(seq 1 3); do
+  sleep 1
+  bash scripts/publish-fixture.sh "$broker" testdata/synthetic-live.ndjson
+done
+wait "$doctor_pid"
+grep -q 'Recent packets and position data received' "$scratch/doctor.txt"
+grep -q 'Connected true | Subscribed true' "$scratch/doctor.txt"
+if grep -Eq 'meshcore/|[0-9A-Fa-f]{16,}' "$scratch/doctor.txt"; then exit 1; fi
+wait_ready
+echo 'MQTT diagnostic verified with synthetic traffic.'
 echo 'Compose install, checkpoint-preserving upgrade and optional pages passed.'

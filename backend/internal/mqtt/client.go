@@ -147,7 +147,7 @@ func (c *Client) subscribe(ctx context.Context, client paho.Client) {
 			c.mu.Unlock()
 			return
 		}
-		if complete && token.Error() == nil {
+		if complete && granted(token, c.cfg.Topic) {
 			c.subscribed.Store(true)
 			c.setFeed(true)
 			c.mu.Unlock()
@@ -162,6 +162,18 @@ func (c *Client) subscribe(ctx context.Context, client paho.Client) {
 		case <-time.After(5 * time.Second):
 		}
 	}
+}
+
+// SUBACK can deny an individual topic without a transport error.
+func granted(token paho.Token, topic string) bool {
+	if token.Error() != nil {
+		return false
+	}
+	if ack, ok := token.(interface{ Result() map[string]byte }); ok {
+		qos, present := ack.Result()[topic]
+		return present && qos <= 2
+	}
+	return true
 }
 
 func (c *Client) stop() {
