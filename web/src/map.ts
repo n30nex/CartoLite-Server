@@ -379,10 +379,10 @@ export class LiveMap {
     this.#freshnessTimer = window.setInterval(() => this.#refreshRouteClock(), 60_000);
   }
 
-  #dismissMesh: (() => void) | undefined;
+  private dismissMesh?: () => void;
 
   showFirstMesh(state: Readonly<StateV2>): void {
-    if (this.#destroyed || this.#dismissMesh || this.container.dataset.renderState === 'idle'
+    if (this.#destroyed || this.dismissMesh || this.container.dataset.renderState === 'idle'
       || !matchMedia('(max-width: 620px), (pointer: coarse)').matches
       || this.#scopeSettings.enabled || this.#terrain3D || this.#selectedNodeID
       || this.map.isMoving() || this.map.getPitch() || document.documentElement.hasAttribute('data-terminal')) return;
@@ -413,10 +413,10 @@ export class LiveMap {
       this.map.off('resize', dismiss);
       this.container.removeEventListener('pointerdown', dismiss);
       canvas.remove();
-      this.#dismissMesh = undefined;
+      this.dismissMesh = undefined;
     };
     const timeout = window.setTimeout(dismiss, 8000);
-    this.#dismissMesh = dismiss;
+    this.dismissMesh = dismiss;
     this.map.on('movestart', dismiss);
     this.map.on('resize', dismiss);
     this.container.addEventListener('pointerdown', dismiss);
@@ -426,7 +426,7 @@ export class LiveMap {
 
   render(state: Readonly<StateV2> | undefined, changes: MapChanges | null = { reset: true }, forceFreshness = false): void {
     if (!state) return;
-    if (changes?.reset) this.#dismissMesh?.();
+    if (changes?.reset) this.dismissMesh?.();
     this.#lastState = state;
     if (this.#selectedNodeID && (changes?.reset || forceFreshness) && !state.nodes.some((node) => node.id === this.#selectedNodeID)) {
       this.#setSelectedNode(null);
@@ -889,7 +889,7 @@ export class LiveMap {
   setAppearance(preferences: UiPreferences = this.#appearance, force = false): void {
     this.#reducedMotion = displayReducedMotion();
     const previous = this.#appearance;
-    if (previous.basemap !== preferences.basemap || previous.routeOpacity !== preferences.routeOpacity) this.#dismissMesh?.();
+    if (previous.basemap !== preferences.basemap || previous.routeOpacity !== preferences.routeOpacity) this.dismissMesh?.();
     this.#appearance = { ...preferences };
     this.container.dataset.basemapStyle = preferences.basemap;
     this.container.dataset.nodeLabels = String(preferences.nodeLabels);
@@ -955,7 +955,7 @@ export class LiveMap {
     const signature = JSON.stringify([snapshot?.nodes, settings]);
     const changed = signature !== this.#scopeDataSignature;
     this.#scopeDataSignature = signature;
-    if (settings.enabled) this.#dismissMesh?.();
+    if (settings.enabled) this.dismissMesh?.();
     this.#scopeSettings = { ...settings };
     this.#scopeNodes = new Map((snapshot?.nodes ?? []).map(node => [node.id, node]));
     this.#scopePalette = scopePalette(snapshot?.nodes ?? [], settings.hours);
@@ -1087,7 +1087,7 @@ export class LiveMap {
 
   setRoutesVisible(visible: boolean): void {
     const started = performance.now();
-    if (this.routesVisible !== visible) this.#dismissMesh?.();
+    if (this.routesVisible !== visible) this.dismissMesh?.();
     this.routesVisible = visible;
     this.container.dataset.routesVisible = String(visible);
     this.#historicalRouteLayer.setVisible(visible);
@@ -1139,7 +1139,7 @@ export class LiveMap {
   }
 
   setClustersVisible(visible: boolean): void {
-    if (this.#clustersVisible !== visible) this.#dismissMesh?.();
+    if (this.#clustersVisible !== visible) this.dismissMesh?.();
     this.#clustersVisible = visible;
     this.container.dataset.clustersVisible = String(visible);
     if (!visible) this.#setHighlightedCluster(null);
@@ -1218,7 +1218,7 @@ export class LiveMap {
   setRouteWindow(window: RouteWindow): void {
     if (this.#routeWindow === window) return;
     const started = performance.now();
-    this.#dismissMesh?.();
+    this.dismissMesh?.();
     this.#routeWindow = window;
     if (!this.#layersReady) {
       this.#emitRouteWindowChange();
@@ -1238,7 +1238,7 @@ export class LiveMap {
 
   destroy(): void {
     if (this.#destroyed) return;
-    this.#dismissMesh?.();
+    this.dismissMesh?.();
     this.#destroyed = true;
     this.#clearProfile();
     this.#scopeEpoch += 1;
@@ -1830,7 +1830,7 @@ export class LiveMap {
       }
       this.renderingSources.clear();
       this.renderingScheduled = false;
-      this.#dismissMesh?.();
+      this.dismissMesh?.();
       this.container.dataset.renderState = 'idle';
       const afterPaint = this.afterFirstPaint;
       this.afterFirstPaint = undefined;
