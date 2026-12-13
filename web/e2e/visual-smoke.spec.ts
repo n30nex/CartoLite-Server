@@ -532,6 +532,14 @@ test('focuses recent route neighbors and clears selection on the map', async ({ 
   await expect(page.locator('#legend-toggle')).toBeHidden();
 
   await closeLayers(page);
+  if (testInfo.project.name === 'mobile-landscape') {
+    // The inspector must leave both the route midpoint and map credits usable.
+    await expect.poll(() => page.locator('.maplibregl-ctrl-attrib-button').evaluate(credit => {
+      const box = credit.getBoundingClientRect();
+      const inspector = document.getElementById('node-inspector-sheet')!.getBoundingClientRect();
+      return box.bottom <= inspector.top && credit.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })).toBe(true);
+  }
   await inspectRoute(page, alphaPoint, bravoPoint, mobile);
   await expect(map).toHaveAttribute('data-hovered-route-id', 'a-b');
   await expect(tooltip).toHaveAttribute('data-kind', 'route');

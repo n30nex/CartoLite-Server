@@ -106,10 +106,16 @@ html:root[data-cinematic] .director-enabled:not([data-follow-inspect="true"]) .n
 }
 @media(max-height:520px) and (orientation:landscape) {
  /* Reserve the 44px attribution control, including the gap on either side. */
- html:root[data-mobile-dock=true] #app :is(#follow-card,#node-inspector-sheet) {
+ html:root[data-mobile-dock=true] #app #follow-card {
    right:calc(64px + env(safe-area-inset-right));
    max-width:calc(100vw - 76px - env(safe-area-inset-right) - env(safe-area-inset-left));
  }
+ /* A selected node frees the legend button slot. Keep route hits near the
+    centre clear by leaving its inspector against the outer edge. */
+ html:root[data-mobile-dock=true] #app:has(#legend[data-focused=true],#node-inspector-sheet:not([hidden])) .maplibregl-ctrl-bottom-right {
+   top:var(--find-top); right:calc(var(--find-edge) + 44px);
+ }
+ html:root[data-mobile-dock=true] #app:has(#node-inspector-sheet:not([hidden])) #legend-toggle { display:none; }
 }
 html:root[data-cinematic] .maplibregl-ctrl-attrib-button::before { content:'\00a9'; }
 
