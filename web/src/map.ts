@@ -749,7 +749,7 @@ export class LiveMap {
       bearing: this.map.getBearing(),
       maxZoom: endpoints.length===1 ? this.map.getZoom() : Math.min(this.#followZoom,this.map.getZoom()),
     });
-    if (!camera) return false;
+    if (!camera?.center) return false;
     const point = this.map.project(camera.center);
     const travel = Math.hypot(point.x - viewport.width / 2, point.y - viewport.height / 2);
     const duration = followMoveDuration(travel, Math.hypot(viewport.width, viewport.height), this.#reducedMotion);
