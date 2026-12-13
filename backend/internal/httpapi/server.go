@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"io/fs"
 	"mime"
@@ -39,6 +40,7 @@ type Server struct {
 	gitSHA     string
 	basemap    PublicBasemapConfig
 	extraPages []string
+	pageAttrs  string
 }
 
 func New(engineState *engine.Engine, hub *Hub, mqttReady func() bool, version, gitSHA string, basemap PublicBasemapConfig, extraPages []string) (*Server, error) {
@@ -76,6 +78,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/config", s.publicConfig)
 	mux.HandleFunc("/", s.frontend)
 	return securityHeaders(mux)
+}
+
+// SetPresentation runs once at startup, before serving requests.
+func (s *Server) SetPresentation(name, home string) {
+	s.pageAttrs = ""
+	if name != "" {
+		s.pageAttrs += ` data-instance-name="` + html.EscapeString(name) + `"`
+	}
+	if home != "" {
+		s.pageAttrs += ` data-map-home="` + html.EscapeString(home) + `"`
+	}
 }
 
 func (s *Server) publicConfig(w http.ResponseWriter, _ *http.Request) {
@@ -254,7 +267,7 @@ func (s *Server) frontend(w http.ResponseWriter, r *http.Request) {
 	}
 	if path.Ext(name) == ".html" {
 		// Embed the startup choice before the dock mounts, with no extra fetch or flash of disabled links.
-		body = bytes.Replace(body, []byte("<html "), []byte(`<html data-extra-pages="`+strings.Join(s.extraPages, ",")+`" `), 1)
+		body = bytes.Replace(body, []byte("<html "), []byte(`<html data-extra-pages="`+strings.Join(s.extraPages, ",")+`"`+s.pageAttrs+` `), 1)
 		// Public HTML still requires revalidation; intermediaries must not inject scripts.
 		w.Header().Set("Cache-Control", "public, no-cache, no-transform")
 	} else if strings.HasPrefix(name, "assets/") {

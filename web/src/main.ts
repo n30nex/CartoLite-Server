@@ -187,7 +187,12 @@ async function start(): Promise<void> {
     let configUnavailable = false;
     await loadBasemapConfiguration().catch(() => { configUnavailable = true; });
     // Start in the saved viewport while the network snapshot is in flight.
-    const initialView = loadSavedView(browserStorage(), activeViewClass);
+    const saved = loadSavedView(browserStorage(), activeViewClass);
+    // The server has validated these optional coordinates before embedding them.
+    const home = document.documentElement.dataset.mapHome?.split(',').map(Number);
+    const operatorHome = home?.length === 3 && home.every(Number.isFinite)
+      ? { center: [home[0]!, home[1]!] as [number, number], zoom: home[2]! } : null;
+    const initialView = saved ?? operatorHome;
     const liveMap = new LiveMap(
       mapElement,
       required<HTMLElement>('tooltip'),
@@ -582,7 +587,10 @@ async function start(): Promise<void> {
         if (!startup.signal.aborted && !liveMap.getSelectedNodeID()) liveMap.selectNodeByID(requestedSelection, false);
       }, { once: true });
     }
-    if (initialView) {
+    if (operatorHome && !saved) {
+      mapElement.dataset.viewSource = 'operator';
+      liveMap.map.jumpTo(operatorHome);
+    } else if (initialView) {
       mapElement.dataset.viewSource = liveMap.restore(initialView.center, initialView.zoom, initial.nodes)
         ? 'saved'
         : 'home-no-activity';
@@ -615,6 +623,9 @@ async function start(): Promise<void> {
           mapElement.dataset.viewSource = liveMap.restore(restored.center, restored.zoom, liveStore.snapshot.nodes)
             ? 'saved'
             : 'home-no-activity';
+        } else if (operatorHome) {
+          mapElement.dataset.viewSource = 'operator';
+          liveMap.map.jumpTo(operatorHome);
         } else {
           mapElement.dataset.viewSource = 'home';
           liveMap.home(liveStore.snapshot.nodes);
@@ -693,7 +704,8 @@ async function start(): Promise<void> {
     soundScene.addEventListener('change', () => routeSonifier.setScene(soundScene.value as SoundScene));
     resetButton.addEventListener('click', () => {
       setLiveFollow(false);
-      liveMap.home(liveStore.snapshot.nodes);
+      if (operatorHome) liveMap.reset(operatorHome.center, operatorHome.zoom);
+      else liveMap.home(liveStore.snapshot.nodes);
     });
     lastUpdate.textContent = formatUpdate(updatedAt);
   } catch (error) {

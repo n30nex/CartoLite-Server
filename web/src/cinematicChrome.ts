@@ -8,6 +8,12 @@ export function mountCinematicDock(): void {
   const topbar = document.querySelector<HTMLElement>('#topbar');
   if (!controls || !topbar) return;
   document.documentElement.dataset.cinematic = 'true';
+  const name = document.documentElement.dataset.instanceName;
+  if (name) {
+    document.title = name + ' · ' + document.title;
+    const brand = topbar.querySelector<HTMLElement>('.brand > span:last-child');
+    if (brand) { brand.textContent = name; brand.title = name + ' · CartoLite'; }
+  }
   const graph = location.pathname.startsWith('/netgraph');
   const terminal = location.pathname.startsWith('/terminal');
   const chrono = location.pathname.startsWith('/chronoscope');

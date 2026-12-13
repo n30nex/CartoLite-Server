@@ -1,5 +1,9 @@
 # Deployment
 
+## Optional public presentation
+
+Set `PUBLIC_INSTANCE_NAME` to a short display name (up to 32 characters) and `PUBLIC_MAP_HOME` to longitude, latitude and zoom, for example `151.2,-33.87,9`. Apply with `docker compose up -d --no-build`. These fields appear in the public HTML. Never put private information in them. Blank values retain CartoLite branding and automatic framing. A saved camera takes precedence on a return visit. Home goes to the operator view. This camera does not filter traffic. Use `REGION_ALLOWLIST` to limit ingestion.
+
 ## Is the feed connected?
 
 CartoLite subscribes to an existing MQTT broker. Your observers publish to that broker. The CartoLite container needs outbound connectivity and permission to read the configured topic. Keep your broker private.

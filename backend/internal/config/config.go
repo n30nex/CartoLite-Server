@@ -3,10 +3,13 @@ package config
 import (
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type Config struct {
@@ -25,6 +28,8 @@ type Config struct {
 	MapProvider     string
 	CartoBrowserKey string
 	ExtraPages      []string
+	InstanceName    string
+	MapHome         string
 }
 
 func Load(version, gitSHA string) (Config, error) {
@@ -47,6 +52,10 @@ func Load(version, gitSHA string) (Config, error) {
 		return Config{}, err
 	}
 	c.Regions = regions
+	c.InstanceName, c.MapHome, err = presentation()
+	if err != nil {
+		return Config{}, err
+	}
 	c.ExtraPages, err = extraPages()
 	if err != nil {
 		return Config{}, err
@@ -89,6 +98,33 @@ func Load(version, gitSHA string) (Config, error) {
 		return Config{}, fmt.Errorf("MQTT_INGEST_QUEUE_SIZE must be between 64 and 65536")
 	}
 	return c, nil
+}
+
+// Validate only the two public, opt-in presentation fields. Neither is
+// derived from the MQTT connection or any observer data.
+func presentation() (string, string, error) {
+	name := strings.TrimSpace(os.Getenv("PUBLIC_INSTANCE_NAME"))
+	if utf8.RuneCountInString(name) > 32 || !utf8.ValidString(name) ||
+		strings.IndexFunc(name, func(r rune) bool { return !unicode.IsPrint(r) || strings.ContainsRune("<>", r) }) >= 0 {
+		return "", "", fmt.Errorf("PUBLIC_INSTANCE_NAME must be up to 32 printable characters without angle brackets")
+	}
+	home := strings.TrimSpace(os.Getenv("PUBLIC_MAP_HOME"))
+	if home == "" {
+		return name, "", nil
+	}
+	parts := strings.Split(home, ",")
+	if len(parts) != 3 {
+		return "", "", fmt.Errorf("PUBLIC_MAP_HOME must be longitude,latitude,zoom")
+	}
+	limits := [][2]float64{{-180, 180}, {-85.051129, 85.051129}, {1, 18}}
+	for i, part := range parts {
+		value, err := strconv.ParseFloat(strings.TrimSpace(part), 64)
+		if err != nil || math.IsNaN(value) || value < limits[i][0] || value > limits[i][1] {
+			return "", "", fmt.Errorf("PUBLIC_MAP_HOME requires a valid longitude, latitude and zoom from 1 to 18")
+		}
+		parts[i] = strconv.FormatFloat(value, 'g', -1, 64)
+	}
+	return name, strings.Join(parts, ","), nil
 }
 
 func extraPages() ([]string, error) {

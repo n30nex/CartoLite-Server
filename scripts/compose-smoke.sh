@@ -76,7 +76,7 @@ jq --arg image "$image" --arg previous "$previous_image" '{revision:.status.gitS
 for page in terminal chronoscope firehose; do
   test "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:39479/$page/")" = 404
 done
-printf '\nEXTRA_PAGES=terminal,firehose\n' >> "$scratch/install.env"
+printf '\nEXTRA_PAGES=terminal,firehose\nPUBLIC_INSTANCE_NAME=Coast & Harbour\nPUBLIC_MAP_HOME=179.5,-20,8\n' >> "$scratch/install.env"
 "${compose[@]}" up -d --no-build --force-recreate
 wait_ready
 curl --fail --silent http://127.0.0.1:39479/api/config | jq -e '.pages == ["map","netgraph","terminal","firehose"]' >/dev/null
@@ -84,6 +84,9 @@ for page in terminal firehose; do
   curl --fail --silent "http://127.0.0.1:39479/$page/" | grep 'data-extra-pages="terminal,firehose"' >/dev/null
 done
 test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:39479/chronoscope/index.html)" = 404
+curl -fsS http://127.0.0.1:39479/ > "$scratch/landing.html"
+grep -Fq 'data-instance-name="Coast &amp; Harbour"' "$scratch/landing.html"
+grep -Fq 'data-map-home="179.5,-20,8"' "$scratch/landing.html"
 # Selection survives an ordinary restart and never rewrites the checkpoint.
 "${compose[@]}" restart cartolite
 wait_ready

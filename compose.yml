@@ -20,6 +20,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BASEMAP_PROVIDER: openfreemap
       EXTRA_PAGES: ${EXTRA_PAGES:-}
+      PUBLIC_INSTANCE_NAME: ${PUBLIC_INSTANCE_NAME:-}
+      PUBLIC_MAP_HOME: ${PUBLIC_MAP_HOME:-}
     volumes:
       - cartolite-data:/data
     read_only: true

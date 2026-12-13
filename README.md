@@ -41,6 +41,8 @@ docker compose up -d --no-build
 curl --fail http://127.0.0.1:8080/readyz
 ```
 
+If the feed stays offline, run `docker compose exec -T cartolite /cartolite doctor`. It checks a separate 20-second subscription and prints only counts and guidance. [Diagnose MQTT or customize this installation](docs/deployment.md).
+
 Open [Map](http://localhost:8080/) or [Netgraph](http://localhost:8080/netgraph/). Use `curl.exe` in Windows PowerShell. **Upgrading?** Keep your existing `.env` and data volume; follow [upgrades and rollback](docs/deployment.md#upgrades) instead of overwriting them.
 
 The default bind is loopback-only. For a public site, use a TLS reverse proxy. For trusted LAN access, explicitly set `CARTOLITE_BIND_ADDR=0.0.0.0`. See [deployment](docs/deployment.md) for both. A broker running on the host is not `localhost` from inside the container: use an address reachable from CartoLite's Docker network.

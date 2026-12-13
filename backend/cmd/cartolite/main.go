@@ -81,6 +81,7 @@ func run() error {
 		state.Wait()
 		return err
 	}
+	api.SetPresentation(cfg.InstanceName, cfg.MapHome)
 	server := newHTTPServer(ctx, cfg.HTTPAddr, api.Handler())
 	errors := make(chan error, 1)
 	go func() {
