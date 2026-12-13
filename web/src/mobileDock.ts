@@ -1,3 +1,4 @@
+import { setCopy } from './language';
 import { viewIcon, type CartoView } from './viewNavigation';
 
 /** Rehome existing controls on phones; their handlers and saved state stay intact. */
@@ -67,7 +68,7 @@ export function mountMobileDock(controls: HTMLElement, navigation: HTMLElement, 
       move(document.querySelector('.zoom-controls'), traffic);
       move(document.getElementById('legend'), panel);
       const displayButton = document.getElementById('display-button')!;
-      displayButton.querySelector('span:last-child')!.textContent = compact.matches ? 'Layers' : 'Display';
+      setCopy(displayButton.querySelector('span:last-child')!, compact.matches ? 'Layers' : 'Display');
       displayButton.setAttribute('aria-label', compact.matches ? 'Layers and display settings' : 'Display settings');
     }
   };

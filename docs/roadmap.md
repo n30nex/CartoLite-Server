@@ -1,5 +1,11 @@
 # CartoLite delivery roadmap
 
+## 0.15.1 · Terrain performance and Canadian French
+
+[Patch details](releases/0.15.1.md). Phases 1 and 4 continue with early terrain culling, marker refreshes only on visible changes and a saved language selector. Verify a 7,000-link scene with one nearby route, dense relief, marker freshness and two open views switching languages on the same feed. Check a 320 px viewport and preserve public node names.
+
+Next, extend localization to specialist tools and help, run an overnight soak and compare phone interaction on a physical device. Keep those checks separate from the short synthetic browser runs.
+
 ## Next releases · Terrain, motion and everyday use
 
 Ship in small paired releases. Each row has a separate acceptance check. Versioned release notes and the exact-image deployment record establish what has shipped.

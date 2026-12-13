@@ -412,8 +412,11 @@ details.map-layer-group, .map-appearance { border-top: 1px solid var(--panel-bor
 }
 #layers-panel .control-button > span:last-child { display: inline; }
 .layer-toggles .control-icon { width: 14px; height: 14px; }
-.layer-toggles .control-button::after { content: 'Off'; flex: none; margin-left: auto; font-size: 9px; font-weight: 400; opacity: 1; }
-.layer-toggles .control-button[aria-pressed="true"]::after { content: 'On'; font-weight: 750; opacity: 1; }
+html:lang(fr-CA) .layer-toggles { --layer-on: 'Oui'; --layer-off: 'Non'; }
+html:lang(fr-CA) .layer-toggles .control-button { white-space: normal; line-height: 1.2; text-align: left; }
+.display-settings [data-language] { max-width: min(165px, 65%); }
+.layer-toggles .control-button::after { content: var(--layer-off, 'Off'); flex: none; margin-left: auto; font-size: 9px; font-weight: 400; opacity: 1; }
+.layer-toggles .control-button[aria-pressed="true"]::after { content: var(--layer-on, 'On'); font-weight: 750; opacity: 1; }
 .map-option, #layers-panel .route-window { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0; color: var(--muted); font-size: 12px; }
 .map-option select, #layers-panel .route-window select { width: 146px; min-width: 0; min-height: 44px; border: 1px solid var(--panel-border); border-radius:var(--radius-control); padding: 0 8px; color: var(--ink-strong); background: var(--field-bg); font: inherit; }
 .map-slider { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 10px; color: var(--muted); font-size: 12px; }

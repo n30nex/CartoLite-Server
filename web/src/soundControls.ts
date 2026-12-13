@@ -1,3 +1,4 @@
+import { setCopy } from './language';
 import type { SoundScene, SoundStatus } from './audio';
 import { SOUND_SCENES, syncSoundScene } from './soundScenes';
 import { required } from './dom';
@@ -14,8 +15,8 @@ export function updateSoundChrome(status: SoundStatus, volume: number, scene: So
   const label = status === 'on' ? 'On' : status === 'resume' ? 'Tap to Resume' : 'Off';
   const percent = Math.round(volume * 100);
   const sceneLabel = SOUND_SCENES[scene].label;
-  soundState.textContent = label;
-  soundPanelState.textContent = label;
+  setCopy(soundState, label);
+  setCopy(soundPanelState, label);
   soundButton.dataset.soundState = status;
   soundPanel.dataset.soundState = status;
   soundButton.setAttribute('aria-pressed', String(status === 'on'));
@@ -25,7 +26,7 @@ export function updateSoundChrome(status: SoundStatus, volume: number, scene: So
     : status === 'resume'
       ? `Tap to resume ${sceneLabel} — ${percent}%`
       : `Sound off — ${sceneLabel} · ${percent}%`;
-  soundToggle.textContent = status === 'on' ? 'Turn sound off' : status === 'resume' ? 'Tap to Resume' : 'Turn sound on';
+  setCopy(soundToggle, status === 'on' ? 'Turn sound off' : status === 'resume' ? 'Tap to Resume' : 'Turn sound on');
   soundVolume.value = String(percent);
   soundVolumeOutput.value = `${percent}%`;
   syncSoundScene(soundScene, scene);

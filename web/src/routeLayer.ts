@@ -195,7 +195,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
       const matrix = this.#hiddenMatrix;
       this.#hiddenMatrix = undefined;
       if (matrix && this.#resources && !this.#moving && !this.#map.isMoving()) {
-        this.#startUpload(matrix);
+        this.#startUpload(matrix, true);
         return;
       }
     } else {
@@ -243,7 +243,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     return found;
   }
 
-  async #upload(matrix: readonly number[]): Promise<void> {
+  async #upload(matrix: readonly number[], outsideRender: boolean): Promise<void> {
     if (!this.#map || !this.#gl || !this.#resources) return;
     const map = this.#map;
     // Only consume refreshes known at the start. A tile arriving during a
@@ -260,25 +260,27 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     const terrain = Boolean(map.getTerrain());
     const sampleElevation = terrain ? terrainBatchSampler(map) : () => 0;
     const bounds = map.getBounds();
-    const view: [number, number, number, number] = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()];
+    const intersects = terrainViewTest([bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]);
+    let candidates = 0;
     const width = map.getCanvas().clientWidth; const height = map.getCanvas().clientHeight;
-    const projections = new Map<string, SurfacePoint>();
+    type Projection = SurfacePoint & { position: [number, number, number] };
+    const projections = new Map<string, Projection>();
     const elevations = new Map<string, [number, number, number]>();
-    const project = (point: Coordinate): SurfacePoint => {
+    const project = (point: Coordinate): Projection => {
       const key = point.join(',');
       let result = projections.get(key);
       if (!result) {
-        const [x, y, z] = position(point);
+        const xyz = position(point, key);
+        const [x, y, z] = xyz;
         const w = matrix[3]! * x + matrix[7]! * y + matrix[11]! * z + matrix[15]!;
         const divisor = Math.abs(w) < 1e-9 ? (w < 0 ? -1e-9 : 1e-9) : w;
-        result = { x: ((matrix[0]! * x + matrix[4]! * y + matrix[8]! * z + matrix[12]!) / divisor + 1) * width / 2,
+        result = { position: xyz, x: ((matrix[0]! * x + matrix[4]! * y + matrix[8]! * z + matrix[12]!) / divisor + 1) * width / 2,
           y: (1 - (matrix[1]! * x + matrix[5]! * y + matrix[9]! * z + matrix[13]!) / divisor) * height / 2 };
         projections.set(key, result);
       }
       return result;
     };
-    const position = (point: Coordinate): [number, number, number] => {
-      const key = point.join(',');
+    const position = (point: Coordinate, key = point.join(',')): [number, number, number] => {
       let result = elevations.get(key);
       if (!result) {
         const coordinate: [number, number] = [point[0], point[1]];
@@ -314,14 +316,19 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
         const slice = performance.now() - sliceStarted;
         maximumSlice = Math.max(maximumSlice, slice);
         workMs += slice;
-        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        await yieldMesh();
         if (this.#map !== map || this.#buildEpoch !== epoch) return;
         sliceStarted = performance.now();
       }
       const rawFrom = route.geometry.coordinates[0]; const rawTo = route.geometry.coordinates.at(-1);
       if (!rawFrom || !rawTo) continue;
       const band = Number(route.properties?.windowBand ?? 3);
-      if (terrain && band > this.#maximumBand) continue;
+      if (terrain) {
+        // Reject distant endpoints before creating colours, seam pieces or
+        // samples. A link crossing the view can have both ends off screen.
+        if (band > this.#maximumBand || !intersects(rawFrom[0]!, rawFrom[1]!, rawTo[0]!, rawTo[1]!)) continue;
+        candidates++;
+      }
       const color = displayColor(String(route.properties?.color ?? '#73d9cf'), this.#lightBackground);
       const rawOpacity = clamp(Number(route.properties?.opacity ?? 0.4), 0, 1);
       if (rawOpacity === 0) continue;
@@ -338,44 +345,35 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
             if (elapsed >= 6) {
               maximumSlice = Math.max(maximumSlice, elapsed);
               workMs += elapsed;
-              await new Promise<void>(resolve => setTimeout(resolve, 0));
+              await yieldMesh();
               if (this.#map !== map || this.#buildEpoch !== epoch) return;
               sliceStarted = performance.now();
             }
           }
           continue;
         }
-        let fractions = [0, 1];
-        if (terrain) {
-          // Reject distant routes before MapLibre's terrain-aware projection,
-          // which otherwise recomputes terrain tile coverage for every sample.
-          if (!routeMayIntersectView(pair[0], pair[1], view)) continue;
-          const projectAt = (t: number): SurfacePoint => project(routeCoordinate(pair[0], pair[1], t));
-          const seeds = [0, 0.25, 0.5, 0.75, 1].map(projectAt);
-          const sample = (t: number): SurfacePoint => seeds[t * 4] ?? projectAt(t);
-          if (seeds.every((p) => p.x < -160) || seeds.every((p) => p.x > width + 160)
-            || seeds.every((p) => p.y < -160) || seeds.every((p) => p.y > height + 160)) continue;
-          const points = adaptiveSurfacePath(sample, pieces.length > 1 ? 3 : 4);
-          fractions = points.map((p) => p.progress!);
-        }
-        const sampledPositions = fractions.map((t) => {
-          const point = routeCoordinate(pair[0], pair[1], t);
-          return position(point);
-        });
-        const positions = terrain ? collapseCollinearPositions(sampledPositions) : sampledPositions;
-        if (terrain) hitPaths.push({ id: String(route.properties?.id ?? route.id ?? ''), band, positions });
+        if (pieces.length > 1 && !intersects(pair[0][0], pair[0][1], pair[1][0], pair[1][1])) continue;
+        // Subdivision uses the same exact progress values for projection and
+        // packing. Reuse positions from the first pass, including both ends.
+        const projectAt = (t: number): Projection => project(
+          t === 0 ? pair[0] : t === 1 ? pair[1] : routeCoordinate(pair[0], pair[1], t)
+        );
+        const seeds = [0, 0.25, 0.5, 0.75, 1].map(projectAt);
+        if (seeds.every(p => p.x < -160) || seeds.every(p => p.x > width + 160)
+          || seeds.every(p => p.y < -160) || seeds.every(p => p.y > height + 160)) continue;
+        const path = adaptiveSurfacePath(t => seeds[t * 4] ?? projectAt(t), pieces.length > 1 ? 3 : 4);
+        const positions = collapseCollinearPositions(path.map(p => p.position));
+        hitPaths.push({ id: String(route.properties?.id ?? route.id ?? ''), band, positions });
         for (let i = 1; i < positions.length; i += 1) segments.push({ from: positions[i - 1]!, to: positions[i]!, color, opacity, band });
-        if (terrain) {
-          append(strokeVertices(segments, origin));
-          segments.length = 0;
-          const elapsed = performance.now() - sliceStarted;
-          if (elapsed >= 6) {
-            maximumSlice = Math.max(maximumSlice, elapsed);
-            workMs += elapsed;
-            await new Promise<void>(resolve => setTimeout(resolve, 0));
-            if (this.#map !== map || this.#buildEpoch !== epoch) return;
-            sliceStarted = performance.now();
-          }
+        append(strokeVertices(segments, origin));
+        segments.length = 0;
+        const elapsed = performance.now() - sliceStarted;
+        if (elapsed >= 6) {
+          maximumSlice = Math.max(maximumSlice, elapsed);
+          workMs += elapsed;
+          await yieldMesh();
+          if (this.#map !== map || this.#buildEpoch !== epoch) return;
+          sliceStarted = performance.now();
         }
       }
     }
@@ -389,15 +387,17 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     maximumSlice = Math.max(maximumSlice, finalSlice);
     this.#prepared = { chunks, buffers: [], nextChunk: 0, origin, hitPaths, startedAt: started, workMs, maximumSliceMs: maximumSlice, samples: terrain ? projections.size : 0, maximumUploadBytes: 0, maximumAllocationBytes: 0, terrain };
     this.#building = false;
-    if (terrain || sliceStarted !== started) map.triggerRepaint();
+    map.getContainer().dataset.routeTerrainCandidates = String(candidates);
+    // Synchronous preparation during render is uploaded in this frame.
+    if (outsideRender || sliceStarted !== started) map.triggerRepaint();
   }
-  #startUpload(matrix: number[]): void {
+  #startUpload(matrix: number[], outsideRender = false): void {
     if (this.#colorRevision !== displayColorRevision()) {
       this.#colorRevision = displayColorRevision();
       this.#cancelBuild();
     }
     if (!this.#dirty || this.#building || this.#prepared) return;
-    void this.#upload(matrix).catch(() => {
+    void this.#upload(matrix, outsideRender).catch(() => {
       this.#building = false;
       if (this.#map) this.#map.getContainer().dataset.routeMeshBusy = 'false';
       console.warn('Historical route geometry could not be prepared');
@@ -551,16 +551,31 @@ export function collapseCollinearPositions(points: readonly [number, number, num
 
 /** Conservative geographic culling; lines crossing the view are retained. */
 export function routeMayIntersectView(a: Coordinate, b: Coordinate, view: readonly [number, number, number, number]): boolean {
-  const [west, south, east, north] = view;
+  return terrainViewTest(view)(a[0], a[1], b[0], b[1]);
+}
+
+// Precompute the padded viewport once per pass. Use the shortest longitude
+// interval and check its neighbouring copies, even for wrapped camera bounds.
+export function terrainViewTest([west, south, east, north]: readonly [number, number, number, number]) {
   const span = east >= west ? east - west : east + 360 - west;
   const center = west + span / 2;
-  const x1 = center + longitudeDelta(center, a[0]);
-  const x2 = x1 + longitudeDelta(a[0], b[0]);
   const padX = Math.max(0.025, span * 0.15);
   const padY = Math.max(0.025, (north - south) * 0.15);
-  if (Math.max(a[1], b[1]) < south - padY || Math.min(a[1], b[1]) > north + padY) return false;
-  return span >= 360 || [-360, 0, 360].some(offset =>
-    !(Math.max(x1, x2) + offset < west - padX || Math.min(x1, x2) + offset > west + span + padX));
+  const left = west - padX, right = west + span + padX;
+  return (lngA: number, latA: number, lngB: number, latB: number): boolean => {
+    if (Math.max(latA, latB) < south - padY || Math.min(latA, latB) > north + padY) return false;
+    if (span >= 360) return true;
+    const x1 = center + longitudeDelta(center, lngA);
+    const x2 = x1 + longitudeDelta(lngA, lngB);
+    const lo = Math.min(x1, x2), hi = Math.max(x1, x2);
+    return (hi >= left && lo <= right) || (hi + 360 >= left && lo + 360 <= right)
+      || (hi - 360 >= left && lo - 360 <= right);
+  };
+}
+
+function yieldMesh(): Promise<void> {
+  const { scheduler } = window as Window & { scheduler?: { yield?: () => Promise<void> } };
+  return scheduler?.yield?.() ?? new Promise<void>(resolve => setTimeout(resolve, 0));
 }
 
 function strokeVertices(segments: readonly StrokeSegment[], origin: [number, number, number] = [0, 0, 0]): Float32Array {

@@ -1,3 +1,4 @@
+import { LANGUAGE_EVENT, setCopy, t } from '../language';
 import { FollowQueue, followEndpoints, followSummary } from '../liveFollow';
 import type { PacketView } from '../types';
 import type { NetgraphRenderer } from './renderer';
@@ -13,37 +14,44 @@ export function mountGraphFollow(graph: Pick<NetgraphRenderer, 'holdView' | 'sel
   const hold=card.querySelector<HTMLButtonElement>('[data-hold]')!;
   const inspect=card.querySelector<HTMLButtonElement>('[data-inspect]')!;
   const scope=card.querySelector('select')!;
-  const clearActivity=()=>{current=undefined;inspect.disabled=true;card.querySelector('[data-title]')!.textContent='Waiting for activity';card.querySelector('[data-detail]')!.textContent='New live packets only';card.querySelector('output')!.value='';card.querySelector('progress')!.value=0;};
-  const setEnabled=(value:boolean)=>{enabled=value;held=false;queue.clear();clearActivity();graph.holdView();app.classList.toggle('director-enabled',value);delete app.dataset.followInspect;button.setAttribute('aria-pressed',String(value));card.hidden=!value;hold.textContent='Hold';};
+  const clearActivity=()=>{current=undefined;inspect.disabled=true;card.querySelector('[data-title]')!.textContent=t('Waiting for activity');card.querySelector('[data-detail]')!.textContent=t('New live packets only');card.querySelector('output')!.value='';card.querySelector('progress')!.value=0;};
+  const setEnabled=(value:boolean)=>{enabled=value;held=false;queue.clear();clearActivity();graph.holdView();app.classList.toggle('director-enabled',value);delete app.dataset.followInspect;button.setAttribute('aria-pressed',String(value));card.hidden=!value;setCopy(hold, 'Hold');};
   button.addEventListener('click',()=>setEnabled(!enabled));
   card.querySelector('[data-close]')!.addEventListener('click',()=>setEnabled(false));
   scope.addEventListener('change',()=>{
     const selected=graph.selectedNode();
     matches=scope.value==='area'?graph.captureFollowArea():scope.value==='node'?(id=>id===selected):undefined;
-    queue.clear();held=false;hold.textContent='Hold';clearActivity();graph.holdView();
-    if(scope.value==='node'&&!selected)card.querySelector('[data-detail]')!.textContent='Select a node, then choose Selected node';
+    queue.clear();held=false;setCopy(hold, 'Hold');clearActivity();graph.holdView();
+    if(scope.value==='node'&&!selected)card.querySelector('[data-detail]')!.textContent=t('Select a node, then choose Selected node');
   });
-  hold.addEventListener('click',()=>{held=!held;if(held)graph.holdView();queue.setHeld(held,performance.now());hold.textContent=held?'Continue':'Hold';});
-  card.querySelector('[data-next]')!.addEventListener('click',()=>{held=false;delete app.dataset.followInspect;queue.next();hold.textContent='Hold';tick();});
-  inspect.addEventListener('click',()=>{const id=current&&followEndpoints(current)[0]?.id;if(id){held=true;app.dataset.followInspect='true';graph.holdView();queue.setHeld(true,performance.now());hold.textContent='Continue';select(id);}});
-  const pause=()=>{if(enabled&&!held){held=true;queue.setHeld(true,performance.now());graph.holdView();hold.textContent='Continue';}};
+  hold.addEventListener('click',()=>{held=!held;if(held)graph.holdView();queue.setHeld(held,performance.now());setCopy(hold, held?'Continue':'Hold');});
+  card.querySelector('[data-next]')!.addEventListener('click',()=>{held=false;delete app.dataset.followInspect;queue.next();setCopy(hold, 'Hold');tick();});
+  inspect.addEventListener('click',()=>{const id=current&&followEndpoints(current)[0]?.id;if(id){held=true;app.dataset.followInspect='true';graph.holdView();queue.setHeld(true,performance.now());setCopy(hold, 'Continue');select(id);}});
+  const pause=()=>{if(enabled&&!held){held=true;queue.setHeld(true,performance.now());graph.holdView();setCopy(hold, 'Continue');}};
   stage.addEventListener('pointerdown',pause);stage.addEventListener('wheel',pause,{passive:true});stage.addEventListener('keydown',pause);
   stage.addEventListener('graphnavigate',pause);
   const filterChanged=()=>{queue.clear();clearActivity();pause();};
   stage.addEventListener('graphfilter',filterChanged);
   function tick():void {
     if(!enabled||document.hidden)return;
-    if(held){card.querySelector('[data-state]')!.textContent='Held · explore freely';return;}
+    if(held){card.querySelector('[data-state]')!.textContent=t('Held · explore freely');return;}
     const packet=queue.take(performance.now());
     if(packet){current=packet;inspect.disabled=false;const summary=followSummary(packet);card.querySelector('[data-title]')!.textContent=summary.title;card.querySelector('[data-detail]')!.textContent=summary.detail;graph.followPacket(packet);}
     const remaining=queue.remaining(performance.now());if(!remaining&&current)clearActivity();card.querySelector('output')!.value=remaining?`${remaining}s`:'';card.querySelector('progress')!.value=remaining;
-    card.querySelector('[data-state]')!.textContent=remaining?'Next activity in':'Waiting for activity';
+    card.querySelector('[data-state]')!.textContent=t(remaining?'Next activity in':'Waiting for activity');
   }
   const dismiss=(event:KeyboardEvent)=>{
     if(event.key!=='Escape'||!enabled||document.querySelector('.controls button[aria-expanded="true"]'))return;
     event.preventDefault();event.stopImmediatePropagation();setEnabled(false);button.focus();
   };
   document.addEventListener('keydown',dismiss);
+  const translate = () => {
+    const copy = current ? followSummary(current) : { title: t('Waiting for activity'), detail: t('New live packets only') };
+    card.querySelector('[data-title]')!.textContent = copy.title;
+    card.querySelector('[data-detail]')!.textContent = copy.detail;
+  };
+  window.addEventListener(LANGUAGE_EVENT, translate);
+  translate();
   const timer=window.setInterval(tick,250);
-  return {offer(packet:PacketView){if(!enabled)return;const points=followEndpoints(packet);if(!points.every(p=>graph.nodeInRegions(p.id)))return;if(matches && (scope.value==='node'?!points.some(p=>matches!(p.id)):!points.every(p=>matches!(p.id))))return;const nearby=points.some(point=>{const p=graph.projectEndpoint(point);return p.x>=0&&p.x<=stage.clientWidth&&p.y>=0&&p.y<=stage.clientHeight;});queue.offer(packet,nearby?2:0,performance.now());tick();},destroy(){clearInterval(timer);document.removeEventListener('keydown',dismiss);stage.removeEventListener('pointerdown',pause);stage.removeEventListener('wheel',pause);stage.removeEventListener('keydown',pause);stage.removeEventListener('graphnavigate',pause);stage.removeEventListener('graphfilter',filterChanged);card.remove();button.remove();}};
+  return {offer(packet:PacketView){if(!enabled)return;const points=followEndpoints(packet);if(!points.every(p=>graph.nodeInRegions(p.id)))return;if(matches && (scope.value==='node'?!points.some(p=>matches!(p.id)):!points.every(p=>matches!(p.id))))return;const nearby=points.some(point=>{const p=graph.projectEndpoint(point);return p.x>=0&&p.x<=stage.clientWidth&&p.y>=0&&p.y<=stage.clientHeight;});queue.offer(packet,nearby?2:0,performance.now());tick();},destroy(){window.removeEventListener(LANGUAGE_EVENT,translate);clearInterval(timer);document.removeEventListener('keydown',dismiss);stage.removeEventListener('pointerdown',pause);stage.removeEventListener('wheel',pause);stage.removeEventListener('keydown',pause);stage.removeEventListener('graphnavigate',pause);stage.removeEventListener('graphfilter',filterChanged);card.remove();button.remove();}};
 }

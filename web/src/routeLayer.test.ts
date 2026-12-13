@@ -26,6 +26,13 @@ describe('historical route WebGL geometry', () => {
     expect(collapseCollinearPositions([[0, 0, 0], [0.5, 0.5, 0.6], [1, 1, 1]])).toHaveLength(3);
     expect(collapseCollinearPositions([[0, 0, 0], [1, 0, 0], [0.5, 0, 0]])).toHaveLength(3);
   });
+  it('keeps both directions across the seam without drawing a chord through Greenwich', () => {
+    for (const direction of [-1, 1]) {
+      const a = [179 * direction, 38] as const, b = [-179 * direction, 42] as const;
+      expect(routeMayIntersectView(a, b, [179.9, 39.9, -179.9, 40.1])).toBe(true);
+      expect(routeMayIntersectView(a, b, [-0.1, 39.9, 0.1, 40.1])).toBe(false);
+    }
+  });
   it('culls distant terrain work but keeps crossing routes and date-line views', () => {
     expect(routeMayIntersectView([-123, 49], [-122, 49], [-81, 43, -79, 44])).toBe(false);
     expect(routeMayIntersectView([-82, 43.5], [-78, 43.5], [-81, 43, -79, 44])).toBe(true);

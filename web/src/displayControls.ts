@@ -1,4 +1,5 @@
 import './display.css';
+import { mountLanguage } from './language';
 import { mountViewingModes } from './viewingModes';
 import { TERMINAL_PAGE } from './preferences';
 import './cinematic.css';
@@ -36,6 +37,7 @@ export function mountDisplayControls(parent: HTMLElement, surface: 'map' | 'netg
     oldOpacityLabel.querySelector('span')!.textContent = 'Line opacity';
     duplicateOpacity.replaceWith(oldOpacityLabel);
   }
+  mountLanguage(section);
   parent.append(section);
   if (surface !== 'labs' && document.querySelector('#app, #netgraph-app')) mountViewingModes(section);
   const sync = (): void => {
