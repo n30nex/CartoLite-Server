@@ -195,3 +195,35 @@ for (const path of ['/', '/netgraph/']) test(`Follow dwell ignores wall-clock co
   await card.getByRole('button', { name: 'Next', exact: true }).click();
   await expect(card).toContainText('Advert');
 });
+
+test('Follow skips a noisy node, persists across views and allows undo', async ({page}, info) => {
+  await visualFixture(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-fixture-stream', 'ready');
+  await page.locator('#follow-button').click();
+  const card = page.locator('#follow-card');
+  const picker = page.locator('#follow-ignore');
+  await visualPacket(page, 1, 'Text');
+  await expect(card).toContainText('Visual Alpha');
+  await page.locator('#follow-ignore-button').click();
+  await picker.getByRole('button', { name: /Ignore .*Visual Bravo/ }).click();
+  await expect(card).toContainText('Waiting for activity');
+  await expect(picker.getByRole('button', { name: /Allow .*Visual Bravo/ })).toBeVisible();
+  await expect(picker.getByRole('button', { name: 'Done' })).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('follow-ignore.png') });
+  await picker.getByRole('button', { name: 'Done' }).click();
+  await expect(page.locator('#follow-ignore-button')).toContainText('1');
+  expect(await page.evaluate(() => localStorage.getItem('cartolite:follow-ignore:v1'))).toBe('["visual-b"]');
+  await page.goto('/netgraph/');
+  await expect(page.locator('html')).toHaveAttribute('data-fixture-stream', 'ready');
+  await page.locator('#follow-button').click();
+  await visualPacket(page, 1, 'Text');
+  await expect(card).toContainText('Waiting for activity');
+  await page.locator('#follow-ignore-button').click();
+  await picker.locator('input').fill('Bravo');
+  await picker.getByRole('button', { name: /Allow .*Visual Bravo/ }).click();
+  await picker.getByRole('button', { name: 'Done' }).click();
+  await visualPacket(page, 2, 'Advert');
+  await expect(card).toContainText('Advert');
+});

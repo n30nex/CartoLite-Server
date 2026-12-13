@@ -448,10 +448,9 @@ export class LiveMap {
     // the route-settle indicator for every packet during a busy burst.
   }
 
-  #resetSources(state: Readonly<StateV2>): void {
+  #resetSources(state: Readonly<StateV2>, seed?: FeatureCollection<Point>, now = trafficNow()): void {
     const firstSnapshot = this.container.dataset.snapshot === 'pending';
     this.container.dataset.snapshot = 'ready';
-    const now = trafficNow();
     // Layers can initialize on device time before the HTTP Date arrives.
     // Count eligibility against the same server clock as this snapshot's geometry.
     this.#routeClock = now;
@@ -459,8 +458,8 @@ export class LiveMap {
     this.#routesByID = new Map(state.routes.map((route) => [route.id, route]));
     this.#rebuildRouteIndex();
     this.#recordMarkerRanks(state.nodes, now);
-    const nodes = this.#scopeNodeCollection(state.nodes, now);
-    (this.map.getSource(NODE_SOURCE_ID) as GeoJSONSource).setData(nodes);
+    const nodes = seed ?? this.#scopeNodeCollection(state.nodes, now);
+    if (!seed) (this.map.getSource(NODE_SOURCE_ID) as GeoJSONSource).setData(nodes);
     this.#nodeFeatureIDs = new Set(nodes.features.map((feature) => String(feature.id)));
     // A second full GeoJSON transfer and Supercluster index are only needed
     // when the user enables clusters. A reset invalidates any hidden copy.
@@ -802,10 +801,26 @@ export class LiveMap {
     return followEndpoints(packet).filter((point) => bounds.contains([point.lng, point.lat])).length;
   }
 
+  #installFollowLayers(): void {
+    this.map.addSource(FOLLOW_SOURCE_ID, { type: 'geojson', data: EMPTY_LINES });
+    this.map.addLayer({
+      id: 'live-follow-line', type: 'line', source: FOLLOW_SOURCE_ID,
+      filter: ['==', ['geometry-type'], 'LineString'],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 2, 1.1, 12, 2.3], 'line-opacity': 0.9 },
+    });
+    this.map.addLayer({
+      id: 'live-follow-nodes', type: 'circle', source: FOLLOW_SOURCE_ID,
+      filter: ['==', ['geometry-type'], 'Point'],
+      paint: { 'circle-color': ['get', 'color'], 'circle-radius': 4, 'circle-stroke-color': '#19363b', 'circle-stroke-width': 1.5 },
+    });
+  }
+
   showFollowPacket(packet?: PacketView): void {
     this.#followedPacket = packet;
+    if (packet && this.#layersReady && !this.map.getSource(FOLLOW_SOURCE_ID)) this.#installFollowLayers();
     const source = this.map.getSource(FOLLOW_SOURCE_ID) as GeoJSONSource | undefined;
-    if (!source) return;
+    if (!source) { this.container.dataset.followFeatureCount = '0'; return; }
     const features: Feature<LineString | Point>[] = [];
     if (packet) {
       const color = payloadColor(packet.payloadType);
@@ -1040,6 +1055,9 @@ export class LiveMap {
     if (!this.#layersReady) return;
     const source = this.map.getSource(ACTIVITY_HEAT_SOURCE_ID) as GeoJSONSource | undefined;
     if (!source) return;
+    for (const id of HEATMAP_LAYER_IDS) {
+      this.map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
+    }
     if (visible && this.#heatDataDirty) {
       this.#refreshHeatSource();
     } else if (!visible) {
@@ -1351,12 +1369,18 @@ export class LiveMap {
   }
 
   #installLayers(): void {
+    // A fast snapshot can beat style loading, especially on mobile. Send the
+    // points to the first available worker once, before decorative sources.
+    const at = trafficNow();
+    const seed = this.#lastState && this.#scopeNodeCollection(this.#lastState.nodes, at);
+    this.map.addSource(NODE_SOURCE_ID, { type: 'geojson', data: seed ?? EMPTY_POINTS, maxzoom: 16 });
     if (this.#terrain3D) this.#ensureTerrainLayers();
     this.map.addSource(ACTIVITY_HEAT_SOURCE_ID, { type: 'geojson', data: EMPTY_POINTS, maxzoom: 14 });
     PACKET_KINDS.forEach((kind, index) => this.map.addLayer({
       id: HEATMAP_LAYER_IDS[index]!,
       type: 'heatmap',
       source: ACTIVITY_HEAT_SOURCE_ID,
+      layout: { visibility: this.#heatmapVisible ? 'visible' : 'none' },
       filter: ['==', ['get', 'kind'], kind],
       paint: {
         'heatmap-weight': [
@@ -1451,7 +1475,6 @@ export class LiveMap {
       ...(this.#scopeClusterActive ? { clusterProperties: scopeClusterProperties() } : {}),
       maxzoom: 14
     });
-    this.map.addSource(NODE_SOURCE_ID, { type: 'geojson', data: EMPTY_POINTS, maxzoom: 16 });
     // Supercluster also returns isolated features with no point_count.
     // They need their own low-zoom marks and touch targets until detail takes over.
     this.map.addLayer({
@@ -1701,23 +1724,11 @@ export class LiveMap {
       this.map.on('mouseleave', layer, () => { this.map.getCanvas().style.cursor = ''; });
     }
     this.map.on('mouseenter', ROUTE_HIT_LAYER_ID, () => { this.map.getCanvas().style.cursor = 'pointer'; });
-    this.map.addSource(FOLLOW_SOURCE_ID, { type: 'geojson', data: EMPTY_LINES });
-    this.map.addLayer({
-      id: 'live-follow-line', type: 'line', source: FOLLOW_SOURCE_ID,
-      filter: ['==', ['geometry-type'], 'LineString'],
-      layout: { 'line-cap': 'round', 'line-join': 'round' },
-      paint: { 'line-color': ['get', 'color'], 'line-width': ['interpolate', ['linear'], ['zoom'], 2, 1.1, 12, 2.3], 'line-opacity': 0.9 },
-    });
-    this.map.addLayer({
-      id: 'live-follow-nodes', type: 'circle', source: FOLLOW_SOURCE_ID,
-      filter: ['==', ['geometry-type'], 'Point'],
-      paint: { 'circle-color': ['get', 'color'], 'circle-radius': 4, 'circle-stroke-color': '#19363b', 'circle-stroke-width': 1.5 },
-    });
     this.#layersReady = true;
     this.setAppearance(this.#appearance, true);
     this.showFollowPacket(this.#followedPacket);
     if (this.#terrain3D) this.setTerrain3D(true);
-    this.render(this.#lastState, { reset: true }, true);
+    if (this.#lastState) this.#resetSources(this.#lastState, seed, at);
   }
 
   private markRendering(sourceIDs?: readonly string[]): void {
@@ -1738,13 +1749,15 @@ export class LiveMap {
         Boolean(this.map.getSource(sourceID)) && this.map.isSourceLoaded(sourceID)
       ));
       const awaitingVisibleRoutes = this.routesVisible && this.container.dataset.exactRoutesReady !== 'true';
-      if (awaitingVisibleRoutes || (this.routesVisible && this.#routeHydrating) || !sourcesSettled) {
+      // Count stable source frames alongside the route renderer's own two
+      // frames. Neither gate can publish idle on its own.
+      if ((this.routesVisible && (this.#routeHydrating || this.container.dataset.exactRoutesLoaded !== 'true')) || !sourcesSettled) {
         settledFrames = 0;
         window.requestAnimationFrame(settle);
         return;
       }
       settledFrames += 1;
-      if (settledFrames < 2) {
+      if (settledFrames < 2 || awaitingVisibleRoutes) {
         window.requestAnimationFrame(settle);
         return;
       }

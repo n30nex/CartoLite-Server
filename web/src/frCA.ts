@@ -1,5 +1,16 @@
 // Canadian French. English UI strings double as fallback keys.
 export const frCA = {
+  'Ignore': 'Ignorer',
+  'Allow': 'Autoriser',
+  'Done': 'Terminé',
+  'Clear list': 'Vider la liste',
+  'Ignore in Follow': 'Ignorer en suivi',
+  'Allow in Follow': 'Autoriser en suivi',
+  'Ignored nodes': 'Nœuds ignorés',
+  'Current activity': 'Activité actuelle',
+  'Unavailable node': 'Nœud indisponible',
+  'No matching nodes': 'Aucun nœud correspondant',
+  'Skip activity involving these nodes in all Follow areas. Traffic and sound stay on.': 'Le suivi ignore ces nœuds dans toutes les zones. Le trafic et le son restent inchangés.',
   "Language": "Langue",
   "Map": "Carte",
   "Views": "Vues",

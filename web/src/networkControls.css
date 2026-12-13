@@ -140,3 +140,38 @@
 :root .find-panel:has(.find-filters) { overflow-y:auto; overscroll-behavior:contain; }
 html:root[data-mobile-dock="true"] .find-panel .node-search-results:not(:empty) { min-height:60px; }
 @media (pointer:coarse) { .node-star,.find-filters :is(select,button,summary) { min-height:44px; } }
+
+/* Shared by the map, Terminal, Netgraph and Chronoscope. */
+#follow-card .follow-actions { display:flex; gap:4px; flex-wrap:wrap; }
+#follow-card .follow-actions button { flex:1 1 auto; min-width:0; padding-inline:5px; }
+.node-inspector:has(> .node-follow-ignore) { grid-template-rows:auto auto auto auto minmax(0,1fr); }
+#follow-ignore {
+  box-sizing:border-box; width:min(370px,calc(100vw - 24px)); padding:14px; margin:auto;
+  max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px - env(safe-area-inset-bottom));
+  color:var(--ink); background:var(--panel-solid); border:1px solid var(--panel-border);
+  border-radius:var(--radius-panel); box-shadow:var(--panel-shadow); font:14px/1.4 var(--font-ui);
+  overscroll-behavior:contain;
+}
+#follow-ignore[open] { display:flex; flex-direction:column; gap:10px; }
+#follow-ignore::backdrop { background:#030a10a8; }
+#follow-ignore :is(header,footer,.ignore-list > div) { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+#follow-ignore strong { color:var(--ink-strong); }
+#follow-ignore p, #follow-ignore output { color:var(--muted); font-size:.93em; margin:0; }
+#follow-ignore input { flex:none; box-sizing:border-box; width:100%; font:inherit; font-size:16px; min-height:44px; color:inherit; background:var(--field-bg); border:1px solid var(--panel-border); border-radius:var(--radius-control); padding:8px; }
+#follow-ignore .ignore-list { min-height:48px; overflow:auto; overscroll-behavior:contain; }
+#follow-ignore .ignore-list:empty { display:none; }
+#follow-ignore .ignore-list > div { padding:4px 0; border-bottom:1px solid var(--divider); overflow-wrap:anywhere; }
+#follow-ignore .ignore-list strong { display:block; padding-block:6px; color:var(--secondary); }
+#follow-ignore button, .node-inspector .node-follow-ignore {
+  flex:none; min-height:44px; padding:5px 10px; border-radius:var(--radius-control); border:1px solid var(--panel-border);
+  background:var(--panel-raised); color:var(--ink-strong); font:inherit; font-weight:600; cursor:pointer;
+}
+.node-inspector .node-follow-ignore { margin:0 10px; font-size:12px; }
+#follow-ignore button:enabled:hover, .node-inspector .node-follow-ignore:enabled:hover { background:var(--selected); }
+#follow-ignore button:disabled, .node-inspector .node-follow-ignore:disabled { color:var(--disabled); cursor:default; }
+#follow-ignore :focus-visible, .node-follow-ignore:focus-visible { outline:2px solid var(--focus-ring); outline-offset:-2px; }
+:root[data-text-size="large"] #follow-ignore { font-size:16px; }
+@media(max-height:420px) {
+  #follow-ignore[open] { padding:8px; gap:5px; }
+  #follow-ignore p { display:none; }
+}

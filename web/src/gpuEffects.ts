@@ -146,8 +146,20 @@ export class GPUEffects {
     return true;
   }
 
-  draw(): void {
+  #issue(gl: WebGL2RenderingContext): void {
+    gl.useProgram(this.#program!); gl.bindVertexArray(this.#vao!); gl.bindBuffer(gl.ARRAY_BUFFER,this.#buffer!);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,this.#vertices.subarray(0,this.#used));
+    gl.uniform2f(this.#resolution!,this.#width,this.#height);
+    gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.depthMask(false); gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.TRIANGLES,0,this.#used/STRIDE);
+  }
+
+  draw(shared = true): void {
     const gl=this.#gl; if(!gl || !this.ready || !this.#used) return;
+    // Only MapLibre shares the context. Querying GPU state on the dedicated
+    // graph canvas can stall the compositor for every packet frame.
+    if (!shared) { this.#issue(gl); return; }
     const program=gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram|null;
     const vao=gl.getParameter(gl.VERTEX_ARRAY_BINDING) as WebGLVertexArrayObject|null;
     const buffer=gl.getParameter(gl.ARRAY_BUFFER_BINDING) as WebGLBuffer|null;
@@ -155,12 +167,7 @@ export class GPUEffects {
     const depthMask=gl.getParameter(gl.DEPTH_WRITEMASK) as boolean;
     const blendState=[gl.BLEND_SRC_RGB,gl.BLEND_DST_RGB,gl.BLEND_SRC_ALPHA,gl.BLEND_DST_ALPHA].map(p=>gl.getParameter(p) as number);
     try {
-      gl.useProgram(this.#program!); gl.bindVertexArray(this.#vao!); gl.bindBuffer(gl.ARRAY_BUFFER,this.#buffer!);
-      gl.bufferSubData(gl.ARRAY_BUFFER,0,this.#vertices.subarray(0,this.#used));
-      gl.uniform2f(this.#resolution!,this.#width,this.#height);
-      gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.depthMask(false); gl.enable(gl.BLEND);
-      gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-      gl.drawArrays(gl.TRIANGLES,0,this.#used/STRIDE);
+      this.#issue(gl);
     } finally {
       gl.depthMask(depthMask); (depth?gl.enable:gl.disable).call(gl,gl.DEPTH_TEST); (cull?gl.enable:gl.disable).call(gl,gl.CULL_FACE); (blend?gl.enable:gl.disable).call(gl,gl.BLEND);
       gl.blendFuncSeparate(blendState[0]!,blendState[1]!,blendState[2]!,blendState[3]!);
@@ -190,7 +197,9 @@ export function mapEffects(map: LibreMap) {
     // animated custom layer would rasterize terrain and buildings per frame.
     && !(displayPreferences().quality==='auto' && (map.getTerrain?.()
       || Math.max(Number(map.getContainer().dataset.eligibleRoutes)||0, Number(map.getContainer().dataset.renderedRouteSegments)||0)>2000));
+  let requested = false;
   const attach=()=>{
+    if (!requested) return;
     if(!wanted()){batch.setEnabled(false);if(map.getLayer?.(layer.id))map.removeLayer(layer.id);}
     else if(map.isStyleLoaded?.() && !map.getLayer(layer.id))map.addLayer(layer);
     map.getContainer().dataset.gpuEffectLayer=String(Boolean(map.getLayer?.(layer.id)));
@@ -199,6 +208,7 @@ export function mapEffects(map: LibreMap) {
   const restored=()=>{if(activeGL&&wanted())batch.initialize(activeGL);attach();map.triggerRepaint();};
   map.on('load',attach); map.on('idle',attach); map.on('styledata',attach); map.on('webglcontextlost',lost); map.on('webglcontextrestored',restored); attach();
   return {batch,prepare:()=>{
+    requested = true;
     const now=performance.now();
     if(lastInk&&lastFrameAt)slowPresentationFrames=now-lastFrameAt>80?slowPresentationFrames+1:Math.max(0,slowPresentationFrames-1);
     if(slowPresentationFrames>=3)budgetFallback=true;
@@ -222,5 +232,12 @@ export function canvasEffects(parent: HTMLElement, before: HTMLCanvasElement) {
   if(gl)batch.initialize(gl);
   const lost=(event: Event)=>{event.preventDefault();batch.dispose();}; const restored=()=>{if(gl)batch.initialize(gl);};
   canvas.addEventListener('webglcontextlost',lost); canvas.addEventListener('webglcontextrestored',restored);
-  return {batch,flush:(width:number,height:number,dpr:number)=>{if(!gl)return;const w=Math.round(width*dpr),h=Math.round(height*dpr);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);batch.draw();},destroy:()=>{canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored);batch.dispose();gl?.getExtension('WEBGL_lose_context')?.loseContext();canvas.remove();}};
+  let painted = false;
+  return {batch,flush:(width:number,height:number,dpr:number)=>{
+    if (!gl) return;
+    const ink = batch.ready && batch.hasInk;
+    if (!painted && !ink) return;
+    painted = ink;
+    const w=Math.round(width*dpr),h=Math.round(height*dpr);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);batch.draw(false);
+  },destroy:()=>{canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored);batch.dispose();gl?.getExtension('WEBGL_lose_context')?.loseContext();canvas.remove();}};
 }

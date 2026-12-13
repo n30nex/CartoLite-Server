@@ -1,3 +1,4 @@
+import { IGNORE_LIMIT, parseIgnored } from './followIgnore';
 import { describe, expect, it } from 'vitest';
 import { FOLLOW_DWELL_MS, FollowQueue, followSummary, followsScope } from './liveFollow';
 import type { PacketView } from './types';
@@ -60,5 +61,45 @@ describe('Live Follow pacing', () => {
     ] });
     expect(summary.title).toBe('A · 2 observed links');
     expect(summary.detail).toBe('Text · 2 confirmed hops');
+  });
+});
+
+describe('Follow exclusions', () => {
+  it('rejects an observer and relay before either can displace an eligible subject', () => {
+    const queue = new FollowQueue();
+    const point = (id: string) => ({ id, label: 'Shared name', lat: 40, lng: 10 });
+    queue.setIgnored(new Set(['busy']));
+    queue.offer(packet('nearby'), 0, 0);
+    queue.offer(packet('busy'), 2, 1);
+    queue.offer({ ...packet('route'), mode: 'route', segments: [
+      { routeId: 'ab', from: point('a'), to: point('busy') },
+      { routeId: 'bc', from: point('busy'), to: point('c') },
+    ] }, 3, 2);
+    expect(queue.take(3)?.id).toBe('nearby');
+    queue.clear();
+    expect(queue.accepts(packet('busy'))).toBe(false);
+    queue.setIgnored(new Set());
+    expect(queue.take(4)).toBeUndefined();
+    expect(queue.accepts(packet('busy'))).toBe(true);
+  });
+
+  it('drops the active and queued subject immediately, respecting manual hold', () => {
+    const queue = new FollowQueue();
+    queue.offer(packet('a'), 1, 5);
+    const current = queue.take(6);
+    queue.offer(packet('b'), 2, 7);
+    queue.setHeld(true, 8);
+    expect(queue.setIgnored(new Set(['a', 'b']), current)).toBe(true);
+    expect(queue.remaining(9)).toBe(0);
+    queue.offer(packet('c'), 1, 10);
+    expect(queue.take(11)).toBeUndefined();
+    queue.setHeld(false, 12);
+    expect(queue.take(13)?.id).toBe('c');
+  });
+
+  it('bounds saved IDs and rejects malformed values', () => {
+    expect(parseIgnored('{')).toEqual(new Set());
+    expect(parseIgnored('[1,null,"","a","a",{}]')).toEqual(new Set(['a']));
+    expect(parseIgnored(JSON.stringify(Array.from({length: 500}, (_, i) => String(i)))).size).toBe(IGNORE_LIMIT);
   });
 });

@@ -29,7 +29,8 @@ test.describe('@first-paint', () => {
           if (!map.getLayer('nodes') || !map.queryRenderedFeatures({ layers: ['nodes'] }).length) return;
           // Overview needs point geometry only. It must not allocate street
           // sprites or a GeoJSON copy of the historical line mesh.
-          if (map.getSource('route-details') || map.hasImage('station-repeater')) performance.mark('fixture:extra-detail');
+          if (map.getSource('route-details') || map.hasImage('station-repeater')
+            || map.getSource('live-follow-activity') || map.getLayer('live-packet-effects')) performance.mark('fixture:extra-detail');
           performance.mark('cartolite:nodes-rendered');
           map.off('render', check);
         };

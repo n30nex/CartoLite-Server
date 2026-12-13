@@ -541,7 +541,7 @@ export class PacketAnimator {
     this.#frameId = 0;
     if (this.#paused) return;
     this.#clearCanvas();
-    this.#gpu.prepare();
+    if (this.activeRoutes.length || this.#activeObservers.length || this.#nodeWakes.length) this.#gpu.prepare();
     this.#gpu.batch.begin(this.canvas.width / this.#dpr, this.canvas.height / this.#dpr);
     this.canvas.dataset.effectsRenderer = this.#gpu.batch.ready ? 'webgl2' : 'canvas2d';
     if (!this.#reducedMotion) {

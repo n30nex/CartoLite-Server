@@ -1,10 +1,11 @@
+import { mountFollowIgnore } from '../followControls';
 import { LANGUAGE_EVENT, setCopy, t } from '../language';
 import { FollowQueue, followEndpoints, followSummary } from '../liveFollow';
 import type { PacketView } from '../types';
 import type { NetgraphRenderer } from './renderer';
 
 /** Same live-only queue and ten-second dwell as Map. No animation is replayed. */
-export function mountGraphFollow(graph: Pick<NetgraphRenderer, 'holdView' | 'selectedNode' | 'captureFollowArea' | 'followPacket' | 'nodeInRegions' | 'projectEndpoint'>, select: (id: string) => void, stage = document.getElementById('netgraph-stage')!) {
+export function mountGraphFollow(graph: Pick<NetgraphRenderer, 'getNodes' | 'holdView' | 'selectedNode' | 'captureFollowArea' | 'followPacket' | 'nodeInRegions' | 'projectEndpoint'>, select: (id: string) => void, stage = document.getElementById('netgraph-stage')!) {
   const button=document.createElement('button');button.id='follow-button';button.type='button';button.className='control-button';button.innerHTML='<span aria-hidden="true">◎</span><span>Follow</span>';button.setAttribute('aria-label','Follow');button.setAttribute('aria-pressed','false');
   document.querySelector('.controls')!.append(button);
   const card=document.createElement('section');card.id='follow-card';card.className='follow-card glass';card.hidden=true;card.setAttribute('aria-label','Live Follow activity');
@@ -40,8 +41,15 @@ export function mountGraphFollow(graph: Pick<NetgraphRenderer, 'holdView' | 'sel
     const remaining=queue.remaining(performance.now());if(!remaining&&current)clearActivity();card.querySelector('output')!.value=remaining?`${remaining}s`:'';card.querySelector('progress')!.value=remaining;
     card.querySelector('[data-state]')!.textContent=t(remaining?'Next activity in':'Waiting for activity');
   }
+  const destroyIgnore = mountFollowIgnore(card.querySelector<HTMLElement>('.follow-actions')!,
+    () => graph.getNodes().values(), () => current, ids => {
+      if (!queue.setIgnored(ids, current)) return;
+      graph.holdView();
+      clearActivity();
+      tick();
+    });
   const dismiss=(event:KeyboardEvent)=>{
-    if(event.key!=='Escape'||!enabled||document.querySelector('.controls button[aria-expanded="true"]'))return;
+    if(event.key!=='Escape'||!enabled||document.querySelector('dialog[open],.controls button[aria-expanded="true"]'))return;
     event.preventDefault();event.stopImmediatePropagation();setEnabled(false);button.focus();
   };
   document.addEventListener('keydown',dismiss);
@@ -53,5 +61,5 @@ export function mountGraphFollow(graph: Pick<NetgraphRenderer, 'holdView' | 'sel
   window.addEventListener(LANGUAGE_EVENT, translate);
   translate();
   const timer=window.setInterval(tick,250);
-  return {offer(packet:PacketView){if(!enabled)return;const points=followEndpoints(packet);if(!points.every(p=>graph.nodeInRegions(p.id)))return;if(matches && (scope.value==='node'?!points.some(p=>matches!(p.id)):!points.every(p=>matches!(p.id))))return;const nearby=points.some(point=>{const p=graph.projectEndpoint(point);return p.x>=0&&p.x<=stage.clientWidth&&p.y>=0&&p.y<=stage.clientHeight;});queue.offer(packet,nearby?2:0,performance.now());tick();},destroy(){window.removeEventListener(LANGUAGE_EVENT,translate);clearInterval(timer);document.removeEventListener('keydown',dismiss);stage.removeEventListener('pointerdown',pause);stage.removeEventListener('wheel',pause);stage.removeEventListener('keydown',pause);stage.removeEventListener('graphnavigate',pause);stage.removeEventListener('graphfilter',filterChanged);card.remove();button.remove();}};
+  return {offer(packet:PacketView){if(!enabled||!queue.accepts(packet))return;const points=followEndpoints(packet);if(!points.every(p=>graph.nodeInRegions(p.id)))return;if(matches && (scope.value==='node'?!points.some(p=>matches!(p.id)):!points.every(p=>matches!(p.id))))return;const nearby=points.some(point=>{const p=graph.projectEndpoint(point);return p.x>=0&&p.x<=stage.clientWidth&&p.y>=0&&p.y<=stage.clientHeight;});const now=performance.now();queue.offer(packet,nearby?2:0,now);if(!held&&!queue.remaining(now))tick();},destroy(){destroyIgnore();window.removeEventListener(LANGUAGE_EVENT,translate);clearInterval(timer);document.removeEventListener('keydown',dismiss);stage.removeEventListener('pointerdown',pause);stage.removeEventListener('wheel',pause);stage.removeEventListener('keydown',pause);stage.removeEventListener('graphnavigate',pause);stage.removeEventListener('graphfilter',filterChanged);card.remove();button.remove();}};
 }

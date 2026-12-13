@@ -1,5 +1,11 @@
 # CartoLite delivery roadmap
 
+## 0.15.3 · Netgraph, mobile startup and Follow
+
+[Patch details](releases/0.15.3.md). Phases 1, 3 and 4 cover incremental updates to dense graphs, earlier node delivery on mobile WebKit and local exclusions in every Follow scope. Check expiry, filtering, a held camera, duplicate labels, queue eviction and persistence across views. Measure first mesh paint with tiles held back. Retain the existing timeouts and link budgets.
+
+Next, compare these synthetic runs with a full-day soak and a physical phone, including tab suspension and recovery.
+
 ## 0.15.2 · Route time on startup
 
 [Follow-up](releases/0.15.2.md). Delay the snapshot until the map layers are ready and put the device two days ahead. Verify Map and Terminal count the same fresh link they draw as soon as the response arrives.

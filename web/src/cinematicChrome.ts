@@ -62,7 +62,7 @@ export function mountCinematicDock(): void {
   }
   mountNetworkHelp(view);
   mountMobileDock(controls, navigation, view);
-  trackPanelHistory(controls, ['about-dialog', 'experimental-options', 'labs-options', 'view-panel', 'layers-panel', 'find-panel', 'sound-panel', 'time-panel', 'box-panel', 'regions-panel', 'region-options', 'display-panel', 'follow-card', 'node-inspector-sheet']);
+  trackPanelHistory(controls, ['follow-ignore', 'about-dialog', 'experimental-options', 'labs-options', 'view-panel', 'layers-panel', 'find-panel', 'sound-panel', 'time-panel', 'box-panel', 'regions-panel', 'region-options', 'display-panel', 'follow-card', 'node-inspector-sheet']);
   // One menu at a time, including the independently mounted display control.
   let closing = false;
   controls.addEventListener('click', event => {

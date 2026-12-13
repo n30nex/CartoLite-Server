@@ -86,3 +86,16 @@ it.skipIf(!import.meta.env.VITE_CARTOLITE_GPU_BASELINE)('reports baseline/candid
   console.log('GPU_BATCH_CONSTRUCTION', JSON.stringify({ packetsPerSample: 12_800, samples: 7, baselineMedianMS: median(baseline), candidateMedianMS: median(candidate), baseline, candidate }));
   expect(before.hasInk && after.hasInk).toBe(true); before.dispose(); after.dispose();
 });
+
+it('avoids synchronous state queries on a dedicated canvas only', () => {
+  const capture = graphics(), batch = new GPUEffects();
+  batch.initialize(capture.gl);
+  const read = vi.spyOn(capture.gl, 'getParameter');
+  batch.begin(100, 100);
+  batch.disc({ x: 10, y: 20 }, 2, '#4080c0', .5, 2, true);
+  batch.draw(false);
+  expect(read).not.toHaveBeenCalled();
+  expect(capture.count()).toBeGreaterThan(0);
+  batch.draw();
+  expect(read).toHaveBeenCalled();
+});

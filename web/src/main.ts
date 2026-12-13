@@ -1,3 +1,4 @@
+import { mountFollowIgnore } from './followControls';
 import { isFrench, LANGUAGE_EVENT, refreshLanguage, setCopy, t } from './language';
 import { required } from './dom';
 import { closeHelpBackdrop } from './viewHelp';
@@ -512,9 +513,10 @@ async function start(): Promise<void> {
     };
 
     const queueLiveFollow = (packet: PacketView): void => {
-      if (!liveFollow || !followsScope(packet, followScope)) return;
-      followQueue.offer(packet, liveMap.followPriority(packet), performance.now());
-      tickFollow();
+      if (!liveFollow || !followQueue.accepts(packet) || !followsScope(packet, followScope)) return;
+      const now = performance.now();
+      followQueue.offer(packet, liveMap.followPriority(packet), now);
+      if (!held && !followQueue.remaining(now)) tickFollow();
     };
 
     const setLiveFollow = (enabled: boolean, paused = false): void => {
@@ -546,6 +548,15 @@ async function start(): Promise<void> {
       }
     };
     setLiveFollow(false);
+    const destroyIgnore = mountFollowIgnore(actions, () => liveStore.snapshot.nodes, () => currentFollowPacket, ids => {
+      if (!followQueue.setIgnored(ids, currentFollowPacket)) return;
+      liveMap.map.stop();
+      clearFollowActivity();
+      followCountdown.value = '';
+      followProgress.value = 0;
+      tickFollow();
+    });
+    startup.signal.addEventListener('abort', destroyIgnore, { once: true });
     pauseLiveFollow = () => {
       if (liveFollow) { liveMap.map.stop(); setLiveFollow(false, true); }
     };
