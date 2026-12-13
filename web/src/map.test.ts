@@ -14,7 +14,7 @@ import {
   applyRouteSelectionFilter,
   applyRouteVisibilityForZoom,
   applySelectedNodeFilter,
-  canMoveLiveFollow,
+  canMoveLiveFollow, followMoveDuration,
   CLUSTER_LAYER_IDS,
   CLUSTER_HIGHLIGHT_LAYER_ID,
   dominantHeatKind,
@@ -620,6 +620,9 @@ describe('visual hierarchy and soft follow', () => {
   });
 
   it('holds each live-follow view for ten seconds', () => {
+    expect(followMoveDuration(100, 1000, true)).toBe(0);
+    expect(followMoveDuration(30, 1000, false)).toBeLessThan(followMoveDuration(700, 1000, false));
+    expect(followMoveDuration(50000, 500, false)).toBe(1700);
     expect(canMoveLiveFollow(0, 100)).toBe(true);
     expect(canMoveLiveFollow(10_000, 10_000 + LIVE_FOLLOW_MIN_INTERVAL_MS - 1)).toBe(false);
     expect(canMoveLiveFollow(10_000, 10_000 + LIVE_FOLLOW_MIN_INTERVAL_MS)).toBe(true);

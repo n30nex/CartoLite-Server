@@ -615,11 +615,12 @@ export class PacketAnimator {
     const style = residueStyle(displayResidueAge(now - item.addedAt));
     const rangeBoost = item.longHaul ? 1.28 : 1;
     const detail = Math.max(0.3, Math.min(1, (this.map.getZoom() - 3) / 7));
-    const bloomOpacity = this.#reducedMotion ? style.life * 0.12 : style.bloomOpacity;
+    const crowd = displayPreferences().detail === 'auto' ? Math.min(1, 24 / Math.max(1, this.residue.length)) : 1;
+    const bloomOpacity = this.#reducedMotion ? style.life * 0.12 : style.bloomOpacity * crowd;
     const coreOpacity = this.#reducedMotion ? style.life * 0.34 : style.coreOpacity;
     const bloomWidth = this.#reducedMotion ? 5.2 : style.bloomWidth;
     const coreWidth = this.#reducedMotion ? 1.8 : style.coreWidth;
-    const coreColor = this.#reducedMotion ? item.color : blendWithWhite(item.color, style.hot * 0.16);
+    const coreColor = this.#reducedMotion || lightScene() ? item.color : blendWithWhite(item.color, style.hot * 0.16);
     traceSurfacePath(context, this.projection.projectSegment(item.segment));
     context.strokeStyle = withAlpha(item.color, Math.min(0.7, bloomOpacity * rangeBoost * detail) * this.#glow());
     context.lineWidth = bloomWidth * rangeBoost * detail;
@@ -727,7 +728,7 @@ export class PacketAnimator {
     }
     }
     const first = item.packet.segments[0];
-    if (first) this.#drawBloom(
+    if (first && elapsed <= SOURCE_IGNITION_MS) this.#drawBloom(
       this.#point(first.from),
       item.color,
       pulseTiming(elapsed, SOURCE_IGNITION_MS),
@@ -743,7 +744,7 @@ export class PacketAnimator {
       if (relay && next && timing.opacity > 0 && quality !== 'low') this.#drawRelaySpark(this.#point(relay), this.#point(next), item.color, timing);
     }
     const last = item.packet.segments[item.packet.segments.length - 1];
-    if (last) {
+    if (last && elapsed >= item.duration) {
       this.#drawDestinationShimmer(
         this.#point(last.to),
         item.color,
@@ -934,7 +935,10 @@ export class PacketAnimator {
   ): void {
     if (timing.opacity <= 0) return;
     const radius = startRadius + (endRadius - startRadius) * easeOutCubic(timing.progress);
-    if (this.#gpu.batch.disc(point, radius * .75, color, timing.opacity * .8, 2, true)) return;
+    if (this.#gpu.batch.disc(point, radius * .75, color, timing.opacity * .8, 2, true)) {
+      if (!simple && effectStrength() > .75) this.#gpu.batch.disc(point, 3.5 + 3 * timing.opacity, color, timing.opacity * .88);
+      return;
+    }
     if (simple) {
       this.#context.strokeStyle = withAlpha(color, timing.opacity * 0.58);
       this.#context.lineWidth = 1.4;
@@ -960,7 +964,10 @@ export class PacketAnimator {
     timing: { progress: number; opacity: number },
   ): void {
     if (timing.opacity <= 0) return;
-    if (this.#gpu.batch.disc(point, 5 + timing.progress * 8, color, timing.opacity * .8, 2, true)) return;
+    if (this.#gpu.batch.disc(point, 5 + timing.progress * 8, color, timing.opacity * .8, 2, true)) {
+      if (effectStrength() > .75) this.#gpu.batch.disc(point, 4, color, timing.opacity);
+      return;
+    }
     const angle = Math.atan2(toward.y - point.y, toward.x - point.x);
     const radius = 3 + easeOutCubic(timing.progress) * 5;
     this.#context.strokeStyle = withAlpha(color, timing.opacity * 0.78);
