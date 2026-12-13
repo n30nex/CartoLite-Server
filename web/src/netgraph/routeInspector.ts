@@ -1,13 +1,8 @@
 import { observationTotal, relativeTime, roleLabel } from '../nodeInspector';
 import { normalizePacketKind } from '../trafficVisuals';
-import { longitudeDelta } from '../worldGeometry';
+import { endpointDistanceKM } from '../linkProfile';
+export { endpointDistanceKM } from '../linkProfile';
 import type { NodeV2, RouteV2 } from '../types';
-
-export function endpointDistanceKM(a: NodeV2, b: NodeV2): number {
-  const radians = Math.PI / 180, latitude = (b.lat - a.lat) * radians, longitude = longitudeDelta(a.lng, b.lng) * radians;
-  const value = Math.sin(latitude / 2) ** 2 + Math.cos(a.lat * radians) * Math.cos(b.lat * radians) * Math.sin(longitude / 2) ** 2;
-  return 12_742 * Math.asin(Math.sqrt(Math.max(0, Math.min(1, value))));
-}
 
 export function createRouteInspector(document: Document, routes: readonly RouteV2[], nodes: ReadonlyMap<string, NodeV2>, options: {
   window: string; onClose(): void; onSelectRoute(id: string): void; onSelectNode(id: string): void;

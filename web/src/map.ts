@@ -1,3 +1,4 @@
+import { LinkProfile } from './linkProfile';
 import { installStationIcons } from './stationIcons';
 import { trafficNow } from './clock';
 import { followViewport } from './cinematicChrome';
@@ -225,6 +226,19 @@ export class LiveMap {
   #tooltipSize: TooltipSize = { width: 0, height: 0 };
   #lastFocusSignature: string | undefined;
   #inspectorSignature = '';
+  #profile?: LinkProfile;
+  #profileNeighbor?: string;
+  #cursor?: maplibregl.Marker;
+  #clearProfile(): void {
+    this.#profile?.destroy();
+    this.#profile = undefined;
+    this.#profileNeighbor = undefined;
+  }
+  #inspectProfile(id: string): void {
+    this.#profileNeighbor = id;
+    this.#renderNodeInspector(true);
+    this.#profile?.open();
+  }
   #nodeInspectorPopup?: maplibregl.Popup;
   #nodeInspectorPopupAnchor?: 'left' | 'right';
   #suppressPopupClose = false;
@@ -1111,6 +1125,7 @@ export class LiveMap {
   destroy(): void {
     if (this.#destroyed) return;
     this.#destroyed = true;
+    this.#clearProfile();
     this.#scopeEpoch += 1;
     this.#routeHydrationEpoch += 1;
     this.#routeHydrating = false;
@@ -1756,6 +1771,7 @@ export class LiveMap {
   #setSelectedNode(nodeID: string | null, label = ''): void {
     if (this.#selectedNodeID === nodeID && (!nodeID || !label || label === this.#selectedNodeLabel)) return;
     this.#clearRouteInspection();
+    this.#clearProfile();
     this.#selectedNodeID = nodeID;
     this.#selectedNodeLabel = nodeID ? label : '';
     this.container.dataset.selectedNodeId = nodeID ?? '';
@@ -1835,6 +1851,7 @@ export class LiveMap {
     const to = this.#nodesByID.get(route.toId);
     if (!from || !to) return false;
     this.#routeInspectionPinned = pin;
+    if (pin) this.#inspectProfile(from.id === this.#selectedNodeID ? to.id : from.id);
     this.#setHoveredRoute(route.id);
     this.#presentTooltip(
       event,
@@ -1984,6 +2001,7 @@ export class LiveMap {
       mobile,
       onClose: () => this.#clearNodeSelection(),
       onSelectNeighbor: (nodeID) => this.selectNodeByID(nodeID, true),
+      onProfile: (id) => this.#inspectProfile(id),
     });
     if (this.#scopeSettings.enabled) {
       const evidence = scopeInspector(document, this.#scopeNodes.get(model.node.id), this.#scopeSnapshot, this.#scopeSettings);
@@ -1998,6 +2016,24 @@ export class LiveMap {
         content.insertBefore(note, evidence);
       }
     }
+    const neighbor = model.neighbors.find(row => row.id === this.#profileNeighbor);
+    const other = neighbor && this.#nodesByID.get(neighbor.id);
+    if (other) {
+      this.#profile = LinkProfile.attach(this.#profile, content, model.node, other, point => {
+        if (!point) {
+          this.#cursor?.remove();
+          this.#cursor = undefined;
+          return;
+        }
+        if (!this.#cursor) {
+          const element = document.createElement('div');
+          element.className = 'profile-cursor';
+          element.setAttribute('aria-hidden', 'true');
+          this.#cursor = new maplibregl.Marker({ element }).setLngLat([point[0], point[1]]).addTo(this.map);
+        }
+        this.#cursor.setLngLat([((point[0] + 540) % 360) - 180, point[1]]);
+      });
+    } else this.#clearProfile();
     if (mobile) {
       this.#closePopup(false);
       replaceInspector(this.#inspectorSheet, content);

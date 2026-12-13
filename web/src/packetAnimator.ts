@@ -1,3 +1,4 @@
+import { showLinkProgress } from './linkProfile';
 import { mapEffects } from './gpuEffects';
 import { stableHash as stableVisualHash } from './trafficVisuals';
 import { canvasColorWithAlpha as withAlpha, displayColor, displayPreferences, displayResidueAge, lightScene, scenePalette, lineDash, residueLifetime, prefersReducedMotion, effectStrength } from './displayPreferences';
@@ -693,6 +694,7 @@ export class PacketAnimator {
     const motion = routeMotion(item.weights, elapsed, item.duration);
     const segment = item.packet.segments[motion.segmentIndex];
     if (segment && elapsed <= item.duration) {
+      showLinkProgress(segment, motion.localProgress, item.color);
       const path = this.projection.projectSegment(segment);
       const head = surfacePathPoint(path, motion.localProgress);
       const points = surfaceTrail(path, motion.localProgress, (quality === 'full' ? 46 : quality === 'balanced' ? 38 : 28) * (head.scale ?? 1) * displayPreferences().trailLength);

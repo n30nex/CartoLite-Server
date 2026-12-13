@@ -123,6 +123,7 @@ export function createNodeInspectorContent(
     onClose?: () => void;
     onSelectNeighbor: (nodeID: string) => void;
     onInspectConnection?: (nodeID: string) => void;
+    onProfile?: (nodeID: string) => void;
   },
 ): HTMLElement {
   const now = options.now ?? trafficNow();
@@ -188,11 +189,14 @@ export function createNodeInspectorContent(
     traffic.textContent = `${neighbor.lastKind} · ${packets} · ${relativeTime(neighbor.lastHeard, now)}`;
     button.append(label, role, traffic);
     button.addEventListener('click', () => options.onSelectNeighbor(neighbor.id));
-    if (options.onInspectConnection) {
+    const inspectLink = options.onInspectConnection ?? options.onProfile;
+    if (inspectLink) {
       const row = ownerDocument.createElement('div'); row.className = 'neighbor-item';
       const inspect = ownerDocument.createElement('button'); inspect.type = 'button'; inspect.className = 'inspect-connection';
-      inspect.textContent = '↔'; inspect.setAttribute('aria-label', `Inspect connection to ${neighbor.label}`);
-      inspect.title = 'Connection details'; inspect.addEventListener('click', () => options.onInspectConnection!(neighbor.id));
+      inspect.textContent = options.onProfile ? '⛰' : '↔';
+      inspect.setAttribute('aria-label', (options.onProfile ? 'Terrain profile to ' : 'Inspect connection to ') + neighbor.label);
+      inspect.title = options.onProfile ? 'Terrain profile' : 'Connection details';
+      inspect.addEventListener('click', () => inspectLink(neighbor.id));
       row.append(button, inspect); list.append(row);
     } else list.append(button);
   }

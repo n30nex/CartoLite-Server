@@ -1,3 +1,4 @@
+import { showLinkProgress } from '../linkProfile';
 import { trafficNow } from '../clock';
 import { arrangeRegions, loadRegionLayout, regionComponents, regionOffsetLimit, saveRegionLayout } from './regionLayout';
 import { followViewport } from '../cinematicChrome';
@@ -1337,6 +1338,7 @@ export class NetgraphRenderer implements ViewportProjector {
     const path = this.#routePath(segment.from.id, segment.to.id);
     if (!this.#pathVisible(path, 24)) return;
     const progress = easeInOut(motion.localProgress);
+    showLinkProgress(segment, progress, active.color);
     const head = graphPathPoint(path, progress);
     if (!this.#pointVisible(head, 100)) return;
     const emphasis = active.packet.segments.some((hop) => hop.from.id === this.#selectedNodeID || hop.to.id === this.#selectedNodeID || hop.routeId === this.#selectedRouteID) ? 1.3 : 1;
