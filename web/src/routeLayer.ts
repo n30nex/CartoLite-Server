@@ -4,6 +4,11 @@ import { splitWorldRoute, routeCoordinate, longitudeDelta, type Coordinate } fro
 import { adaptiveSurfacePath, type SurfacePoint } from './terrainProjection';
 import { displayColor, displayColorRevision, displayPreferences } from './displayPreferences';
 
+export function terrainRefreshInterval(moving: boolean, quality: 'auto' | 'economy' | 'high'): number {
+  if (!moving || quality === 'high') return 200;
+  return quality === 'economy' ? 480 : 320;
+}
+
 export const ROUTE_WEBGL_LAYER_ID = 'route-exact-webgl';
 // From xyz, to xyz, corner (along/side), rgb, alpha, age band.
 export const STROKE_VERTEX_FLOATS = 13;
@@ -43,6 +48,23 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
   #buildEpoch = 0;
   #prepared?: PreparedMesh;
   #cameraKey = '';
+  #moving = false;
+  #resumeDetail = (): void => {
+    if (!this.#moving) return;
+    this.#moving = false;
+    if (!this.#map?.getTerrain() || !this.#visible) return;
+    // A completed drag must use the final viewport, including DEM tiles
+    // delivered while another mesh was being prepared.
+    // jumpTo can fire paired start/end events on every flight frame.
+    // Honour the same upload budget and request a final decorated frame.
+    this.#scheduleResample();
+    this.#map.triggerRepaint();
+  };
+  #beginMotion = (): void => { this.#moving = true; };
+  #clearRefresh(): void {
+    if (this.#refreshTimer !== undefined) clearTimeout(this.#refreshTimer);
+    this.#refreshTimer = undefined;
+  }
   #buffers: GPUChunk[] = [];
   #bufferTerrain = false;
   #colorRevision = -1;
@@ -63,6 +85,8 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
       return location;
     });
     this.#resources = { program, uniforms, attributes };
+    map.on('movestart', this.#beginMotion);
+    map.on('moveend', this.#resumeDetail);
     map.on('move', this.#cameraChanged);
     map.on('moveend', this.#cameraChanged);
     map.on('terrain', this.#terrainChanged);
@@ -70,6 +94,9 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     this.#dirty = true;
   }
   onRemove(map: MapLibreMap, gl: GL): void {
+    map.off('movestart', this.#beginMotion);
+    map.off('moveend', this.#resumeDetail);
+    this.#moving = false;
     map.off('move', this.#cameraChanged);
     map.off('moveend', this.#cameraChanged);
     map.off('terrain', this.#terrainChanged);
@@ -101,8 +128,12 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
   };
   #scheduleResample(): void {
     if (!this.#visible) { this.#dirty = true; return; }
-    const delay = Math.max(0, 200 - (performance.now() - this.#lastUploadAt));
-    if (delay === 0) { this.#invalidate(); return; }
+    // Keep transforming the last complete mesh with the live camera matrix.
+    // A drag needs fewer expensive DEM rebuilds than a settled view.
+    if (this.#dirty) return;
+    const interval = terrainRefreshInterval(this.#moving && Boolean(this.#map?.getTerrain()), displayPreferences().quality);
+    const delay = Math.max(0, interval - (performance.now() - this.#lastUploadAt));
+    if (delay === 0) { this.#clearRefresh(); this.#invalidate(); return; }
     if (this.#refreshTimer !== undefined) return;
     this.#refreshTimer = setTimeout(() => { this.#refreshTimer = undefined; this.#invalidate(); }, delay);
   }
@@ -180,6 +211,9 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
   async #upload(matrix: readonly number[]): Promise<void> {
     if (!this.#map || !this.#gl || !this.#resources) return;
     const map = this.#map;
+    // Only consume refreshes known at the start. A tile arriving during a
+    // yielded build still needs a pass over the finished scene.
+    this.#clearRefresh();
     const started = performance.now();
     const center = MercatorCoordinate.fromLngLat(map.getCenter());
     const origin: [number, number, number] = [center.x, center.y, 0];
@@ -238,7 +272,17 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     let sliceStarted = started;
     let maximumSlice = 0;
     let workMs = 0;
+    let visited = 0;
     for (const route of routes) {
+      // Off-screen and age-filtered routes skip the normal yield below.
+      if (terrain && ++visited % 64 === 0 && performance.now() - sliceStarted >= 5) {
+        const slice = performance.now() - sliceStarted;
+        maximumSlice = Math.max(maximumSlice, slice);
+        workMs += slice;
+        await new Promise<void>(resolve => setTimeout(resolve, 0));
+        if (this.#map !== map || this.#buildEpoch !== epoch) return;
+        sliceStarted = performance.now();
+      }
       const rawFrom = route.geometry.coordinates[0]; const rawTo = route.geometry.coordinates.at(-1);
       if (!rawFrom || !rawTo) continue;
       const band = Number(route.properties?.windowBand ?? 3);
@@ -271,8 +315,9 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
           // Reject distant routes before MapLibre's terrain-aware projection,
           // which otherwise recomputes terrain tile coverage for every sample.
           if (!routeMayIntersectView(pair[0], pair[1], view)) continue;
-          const sample = (t: number): SurfacePoint => project(routeCoordinate(pair[0], pair[1], t));
-          const seeds = [0, 0.25, 0.5, 0.75, 1].map(sample);
+          const projectAt = (t: number): SurfacePoint => project(routeCoordinate(pair[0], pair[1], t));
+          const seeds = [0, 0.25, 0.5, 0.75, 1].map(projectAt);
+          const sample = (t: number): SurfacePoint => seeds[t * 4] ?? projectAt(t);
           if (seeds.every((p) => p.x < -160) || seeds.every((p) => p.x > width + 160)
             || seeds.every((p) => p.y < -160) || seeds.every((p) => p.y > height + 160)) continue;
           const points = adaptiveSurfacePath(sample, pieces.length > 1 ? 3 : 4);
@@ -309,8 +354,6 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     maximumSlice = Math.max(maximumSlice, finalSlice);
     this.#prepared = { chunks, buffers: [], nextChunk: 0, origin, hitPaths, startedAt: started, workMs, maximumSliceMs: maximumSlice, samples: terrain ? projections.size : 0, maximumUploadBytes: 0, maximumAllocationBytes: 0, terrain };
     this.#building = false;
-    if (this.#refreshTimer !== undefined) clearTimeout(this.#refreshTimer);
-    this.#refreshTimer = undefined;
     if (terrain || sliceStarted !== started) map.triggerRepaint();
   }
   render(gl: GL, options: CustomRenderMethodInput): void {
@@ -376,7 +419,8 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     const terminal = document.documentElement.hasAttribute('data-terminal');
     // Preserve every core stroke and pattern; omit decorative passes when a
     // dense close view carries as much geometry as a regional overview.
-    const denseOverview = this.#routes.length > 2000 && (this.#map.getZoom() < 11 || this.#vertexCount > 12000);
+    const denseOverview = (this.#routes.length > 2000 && (this.#map.getZoom() < 11 || this.#vertexCount > 12000))
+      || (this.#bufferTerrain && this.#moving && settings.quality !== 'high');
     const depth = gl.isEnabled(gl.DEPTH_TEST);
     const cull = gl.isEnabled(gl.CULL_FACE);
     const depthMask = gl.getParameter(gl.DEPTH_WRITEMASK) as boolean;
@@ -555,7 +599,10 @@ function createProgram(gl: GL): WebGLProgram {
     }
   `);
   const program = gl.createProgram();
-  if (!program) throw new Error('Unable to create route stroke program');
+  if (!program) {
+    gl.deleteShader(vertex); gl.deleteShader(fragment);
+    throw new Error('Unable to create route stroke program');
+  }
   gl.attachShader(program, vertex); gl.attachShader(program, fragment); gl.linkProgram(program);
   gl.deleteShader(vertex); gl.deleteShader(fragment);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { const error = gl.getProgramInfoLog(program); gl.deleteProgram(program); throw new Error(`Route stroke link failed: ${error}`); }
@@ -565,7 +612,8 @@ function compileShader(gl: GL, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
   if (!shader) throw new Error('Unable to create route shader');
   gl.shaderSource(shader, source); gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) { const error = gl.getShaderInfoLog(shader); gl.deleteShader(shader); throw new Error(`Route shader failed: ${error}`); }
+  // Link status covers both compiles. A synchronous query here would stall
+  // before even submitting the other shader to the graphics driver.
   return shader;
 }
 function parseColor(color: string): [number, number, number] {

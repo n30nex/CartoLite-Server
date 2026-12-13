@@ -66,7 +66,6 @@ export class GPUEffects {
       for (const [kind, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
         const shader = gl.createShader(kind); if (!shader) throw new Error('GPU shader unavailable');
         shaders.push(shader); gl.shaderSource(shader, source); gl.compileShader(shader);
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error('GPU effect shader failed');
         gl.attachShader(program, shader);
       }
       gl.linkProgram(program);

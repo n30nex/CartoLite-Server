@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Feature, LineString } from 'geojson';
-import { collapseCollinearPositions, historicalRouteVertices, routeMayIntersectView, STROKE_VERTEX_FLOATS, terrainBatchSampler } from './routeLayer';
+import { collapseCollinearPositions, historicalRouteVertices, terrainRefreshInterval, routeMayIntersectView, STROKE_VERTEX_FLOATS, terrainBatchSampler } from './routeLayer';
 
 describe('historical route WebGL geometry', () => {
+  it('only throttles terrain work during auto or economy motion', () => {
+    expect(terrainRefreshInterval(true, 'economy')).toBeGreaterThan(terrainRefreshInterval(true, 'auto'));
+    expect(terrainRefreshInterval(true, 'auto')).toBeGreaterThan(200);
+    expect(terrainRefreshInterval(false, 'auto')).toBe(200);
+    expect(terrainRefreshInterval(true, 'high')).toBe(200);
+  });
   it('samples the currently drawn terrain at each point and after DEM arrival', () => {
     let loaded = false;
     const queries: [number, number][] = [];

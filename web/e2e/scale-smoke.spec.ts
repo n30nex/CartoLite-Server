@@ -1,3 +1,4 @@
+import { visualFixture } from './visualFixtures';
 import { openMapOptions } from './mapControls';
 import { expect, test } from '@playwright/test';
 import type { NodeV2, RouteV2, StateV2 } from '../src/types';
@@ -217,23 +218,44 @@ for (const viewPath of ['/', '/terminal/']) test('coalesces a busy live burst in
   expect(Number(await map.getAttribute('data-route-source-revision'))).toBeLessThanOrEqual(3);
 });
 
-function scaleState(): StateV2 {
+test('draws all 12k unique links for 5k stations and retains interactive Find', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop');
+  await visualFixture(page, 7);
+  const state = scaleState(5_000, 12_000);
+  state.bootId = 'visual-fixture';
+  await page.route('**/api/state', route => route.fulfill({ json: state }));
+  await page.goto('/');
+  const map = page.locator('#map');
+  await expect(page.locator('#status')).toHaveAttribute('title', '5000 nodes · 12000 routes', { timeout: 15_000 });
+  await expect(map).toHaveAttribute('data-rendered-route-segments', '12000', { timeout: 15_000 });
+  await expect(map).toHaveAttribute('data-eligible-routes', '12000');
+  await expect.poll(() => page.evaluate(() => performance.getEntriesByName('cartolite:routes-drawn').length),
+    { timeout: 15_000 }).toBeGreaterThan(0);
+  await expect(map).toHaveAttribute('data-route-mesh-busy', 'false');
+  await page.locator('#find-button').click();
+  await page.locator('#node-search').fill('MC 4999');
+  await expect(page.locator('.node-search-result').first()).toContainText('MC 4999');
+  console.log('Dense startup', await page.evaluate(() => performance.getEntriesByType('mark')
+    .filter(entry => entry.name.startsWith('cartolite:')).map(entry => [entry.name, Math.round(entry.startTime)])));
+});
+
+function scaleState(stations = 4_000, links = 7_000): StateV2 {
   const now = Date.now();
   const kinds: readonly RouteV2['lastKind'][] = ['Advert', 'Trace', 'Text', 'ACK', 'Control', 'Other'];
   const trafficLevels = [0.25, 1, 4, 12, 32, 64] as const;
   const routeAges = [0, 5 * 60_000, 20 * 60_000, 2 * 60 * 60_000, 8 * 60 * 60_000, 23 * 60 * 60_000] as const;
-  const nodes: NodeV2[] = Array.from({ length: 4_000 }, (_, index): NodeV2 => ({
+  const nodes: NodeV2[] = Array.from({ length: stations }, (_, index): NodeV2 => ({
     id: `node-${index}`,
     label: `MC ${index}`,
     role: index % 11 === 0 ? 'room_server' : index % 3 === 0 ? 'repeater' : 'companion',
     observer: index % 17 === 0,
     lat: 42.1 + (index % 40) * 0.075,
-    lng: -83.5 + (Math.floor(index / 40) % 50) * 0.09,
+    lng: stations > 4_000 ? -82.5 + Math.floor(index / 40) * 0.035 : -83.5 + (Math.floor(index / 40) % 50) * 0.09,
     lastSeen: now - (index % 120) * 60_000
   }));
-  const routes: RouteV2[] = Array.from({ length: 7_000 }, (_, index) => {
+  const routes: RouteV2[] = Array.from({ length: links }, (_, index) => {
     const from = nodes[index % nodes.length]!;
-    const to = nodes[(index * 37 + 113) % nodes.length]!;
+    const to = nodes[(links > 7_000 ? index + 1 + Math.floor(index / stations) * 43 : index * 37 + 113) % nodes.length]!;
     return {
       id: `route-${index}`,
       fromId: from.id,

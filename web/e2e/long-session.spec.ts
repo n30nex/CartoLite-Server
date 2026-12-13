@@ -108,12 +108,34 @@ for (const scene of ['map', 'terrain', 'terminal', 'netgraph', 'chronoscope'] as
     await page.keyboard.press('Escape');
     await page.evaluate(state => {
       let seq = 0, tick = 0;
-      const metrics = { ticks: 0, maxDelay: 0, totalDelay: 0 };
+      const metrics = { ticks: 0, maxDelay: 0, totalDelay: 0, delivered: 0, maxQueueMs: 0 };
+      const delays: number[] = [];
+      (window as any).__delays = delays;
       (window as any).__sessionTiming = metrics;
       let last = performance.now();
       (window as any).__sessionTimer = window.setInterval(() => {
         const now = performance.now(), delay = Math.max(0, now - last - 100);
         last = now; metrics.ticks++; metrics.maxDelay = Math.max(metrics.maxDelay, delay); metrics.totalDelay += delay;
+      }, 100);
+      // Keep the offered load independent of the browser's render loop.
+      // Cap each run at exactly 480 synthetic packets, even after a stall.
+      const url = URL.createObjectURL(new Blob([`
+        const start = performance.now();
+        let index = 0;
+        const send = () => {
+          postMessage(Date.now());
+          if (++index < 480) setTimeout(send, Math.max(0, start + (index + 1) * 100 - performance.now()));
+        };
+        setTimeout(send, 100);
+      `], { type: 'text/javascript' }));
+      const worker = new Worker(url);
+      URL.revokeObjectURL(url);
+      (window as any).__sessionWorker = worker;
+      worker.onmessage = ({ data }: MessageEvent<number>) => {
+        const delay = Math.max(0, Date.now() - data);
+        delays.push(delay);
+        metrics.maxQueueMs = Math.max(metrics.maxQueueMs, delay);
+        metrics.delivered++;
         const route = state.routes[tick % state.routes.length]!;
         if (tick % 5 === 0) {
           const node = state.nodes[tick % state.nodes.length]!;
@@ -123,7 +145,7 @@ for (const scene of ['map', 'terrain', 'terminal', 'netgraph', 'chronoscope'] as
           payloadType: ['Text', 'Advert', 'Trace', 'ACK'][tick % 4], mode: 'route',
           segments: [{ routeId: route.id, fromId: route.fromId, toId: route.toId }] } }));
         tick++;
-      }, 100);
+      };
     }, state);
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Performance.enable');
@@ -137,7 +159,16 @@ for (const scene of ['map', 'terrain', 'terminal', 'netgraph', 'chronoscope'] as
         ...await page.evaluate(() => ({ resources: (window as any).__sessionResources, timing: (window as any).__sessionTiming,
           performanceEntries: performance.getEntries().length, stage: { ...document.querySelector<HTMLElement>('#map, #netgraph-stage, #chronoscope-stage')!.dataset } })) });
     }
-    await page.evaluate(() => clearInterval((window as any).__sessionTimer));
+    await expect.poll(() => page.evaluate(() => (window as any).__sessionTiming.delivered),
+      { timeout: 20_000 }).toBe(480);
+    const queue = await page.evaluate(() => {
+      clearInterval((window as any).__sessionTimer);
+      (window as any).__sessionWorker.terminate();
+      const delays = ((window as any).__delays as number[]).sort((a, b) => a - b);
+      return { ...((window as any).__sessionTiming), p95QueueMs: delays[Math.ceil(delays.length * .95) - 1] };
+    });
+    console.log('Fixed-rate delivery', scene, queue);
+    await info.attach('delivery-' + scene, { body: JSON.stringify(queue), contentType: 'application/json' });
     await info.attach(`session-${scene}`, { body: JSON.stringify(samples), contentType: 'application/json' });
     console.log('SESSION', scene, JSON.stringify(samples.map(({ heap, dom, resources, timing }) => ({ heap, dom, resources, timing }))));
     await cdp.detach();
