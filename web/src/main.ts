@@ -112,6 +112,7 @@ const terminalNote = document.createElement('p'); terminalNote.className = 'disp
 terminalNote.textContent = 'Terminal uses its own phosphor palette and characters. Map style and interface theme stay saved for the other views.';
 basemapStyle.closest('label')!.after(terminalNote);
 let legendExpanded = uiPreferences.legendExpanded;
+let focusedNode: LiveMapFocus | null = null;
 let lastTrafficPulseAt = -Infinity;
 let soundPulseTimer: number | undefined;
 let scheduledNoteCount = 0;
@@ -136,11 +137,11 @@ legendToggle.addEventListener('click', () => {
   saveUiPreferences(browserStorage(), uiPreferences);
   legend.dataset.collapsed = String(!legendExpanded);
   legendToggle.setAttribute('aria-expanded', String(legendExpanded));
-  legendToggle.setAttribute('aria-label', legendExpanded ? 'Hide map legend' : 'Show map legend');
+  legendToggle.setAttribute('aria-label', t(legendExpanded ? 'Hide map legend' : 'Show map legend'));
 });
 legend.dataset.collapsed = String(!legendExpanded);
 legendToggle.setAttribute('aria-expanded', String(legendExpanded));
-legendToggle.setAttribute('aria-label', legendExpanded ? 'Hide map legend' : 'Show map legend');
+legendToggle.setAttribute('aria-label', t(legendExpanded ? 'Hide map legend' : 'Show map legend'));
 
 renderRouteLegend(routeLegend);
 aboutButton.addEventListener('click', () => { closeFindPanel(); closeSoundPanel(); setLayersOpen(false); aboutDialog.showModal(); });
@@ -578,7 +579,9 @@ async function start(): Promise<void> {
 
     window.addEventListener(LANGUAGE_EVENT, () => {
       updateLayerChrome();
+      legendToggle.setAttribute('aria-label', t(legendExpanded ? 'Hide map legend' : 'Show map legend'));
       updateStatus();
+      updateFocusChrome(focusedNode);
       liveMap.refreshInspectorLanguage();
       if (currentFollowPacket) {
         const copy = followSummary(currentFollowPacket);
@@ -739,17 +742,18 @@ async function start(): Promise<void> {
 }
 
 function updateFocusChrome(focus: LiveMapFocus | null): void {
+  focusedNode = focus;
   legend.dataset.focused = String(Boolean(focus));
   appElement.classList.toggle('focus-active', Boolean(focus));
   focusChip.hidden = !focus;
   if (!focus) {
     focusText.textContent = '';
-    legend.setAttribute('aria-label', 'Map legend');
+    legend.setAttribute('aria-label', t('Map legend'));
     return;
   }
-  const neighbors = `${focus.neighborCount} ${focus.neighborCount === 1 ? 'neighbor' : 'neighbors'}`;
+  const neighbors = isFrench() ? `${focus.neighborCount} voisin${focus.neighborCount === 1 ? '' : 's'}` : `${focus.neighborCount} ${focus.neighborCount === 1 ? 'neighbor' : 'neighbors'}`;
   focusText.textContent = `${focus.label} · ${neighbors}`;
-  legend.setAttribute('aria-label', `Selected node: ${focus.label}, ${neighbors}`);
+  legend.setAttribute('aria-label', `${t('Selected node')}: ${focus.label}, ${neighbors}`);
 }
 
 function pulseTrafficChrome(payloadType: string | undefined): void {
@@ -876,10 +880,13 @@ function wireLayerToggle(
     for (const control of buttons) {
       control.setAttribute('aria-pressed', String(visible));
       control.classList.toggle('selected', visible);
-      control.title = `${visible ? 'Hide' : 'Show'} ${layerName}`;
+      control.title = t(`${visible ? 'Hide' : 'Show'} ${layerName}`);
     }
     updateLayerChrome();
   };
+  window.addEventListener(LANGUAGE_EVENT, () => {
+    for (const control of buttons) control.title = t(`${visible ? 'Hide' : 'Show'} ${layerName}`);
+  });
   setVisible(visible);
   update();
   for (const control of buttons) control.addEventListener('click', () => {

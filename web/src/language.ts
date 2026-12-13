@@ -48,7 +48,8 @@ const chrome = [
   '.display-settings', '#view-button', '#view-panel > header', '.dock-views', '#display-button', '#display-shortcut',
   '#display-panel > header', '#layers-summary', '#layers-panel', '#find-button', '#find-panel', '#sound-button',
   '#sound-panel', '#follow-button', '#follow-card > header', '.follow-scope', '.follow-actions', '#follow-state',
-  '#follow-card [data-state]', '#follow-card > footer', '#status-text', '#reset-button', '#terrain-shortcut',
+  '#legend-toggle', '#legend-items > span', '.role-legend', '.route-window', '#graph-summary', '#graph-3d-button',
+  '#follow-card > footer', '#status-text', '#reset-button', '#terrain-shortcut',
 ].join(',');
 const skip = 'svg, output, script, [translate="no"], option:not([value]), #node-search-results, .node-search-results, [role="listbox"], .scene-bookmarks section, .scene-bookmarks [role="status"], #sound-scene, .scope-status, .region-checks, #layer-summary, #appearance-summary, #terrain-summary, #building-status, [data-language]';
 

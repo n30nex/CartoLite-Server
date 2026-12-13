@@ -28,7 +28,7 @@ test('@terrain Canadian French follows open views without reconnecting or changi
   await page.locator('#layers-close').click();
   await expect(inspector).toContainText('Visual Alpha');
   await expect(inspector).toContainText('Dernier signal');
-  await info.attach('map-french', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.screenshot({ path: info.outputPath('map-french.png') });
   await graph.bringToFront();
   await graph.locator('#display-button').click();
   await graph.locator('select[data-language]').selectOption('en');
@@ -52,13 +52,13 @@ test('@terrain saved language fits a narrow screen and leaves search results unt
   await page.goto('/');
   await expect(page.locator('#map')).toHaveAttribute('data-render-state', 'idle', { timeout: 20_000 });
   await openMapOptions(page);
-  const select = page.getByLabel('Langue', { exact: true });
+  const select = page.getByRole('combobox', { name: 'Langue', exact: true });
   await expect(select).toHaveValue('fr-CA');
   await select.scrollIntoViewIfNeeded();
   const rect = await select.boundingBox();
   expect(rect!.x).toBeGreaterThanOrEqual(0);
   expect(rect!.x + rect!.width).toBeLessThanOrEqual(320);
-  await info.attach('mobile-french', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.screenshot({ path: info.outputPath('mobile-french.png') });
   await page.locator('#layers-close').click();
   await page.locator('#find-button').click();
   await page.locator('#node-search').fill('Routes');
