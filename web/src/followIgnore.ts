@@ -25,9 +25,10 @@ const listeners = new Set<(ids: ReadonlySet<string>) => void>();
 
 function updateButton(button: HTMLButtonElement, id: string): void {
   const active = ignored.has(id);
-  button.textContent = t(active ? 'Allow in Follow' : 'Ignore in Follow');
+  button.title = t(active ? 'Allow in Follow' : 'Ignore in Follow');
+  button.setAttribute('aria-pressed', String(active));
   const name = button.closest('.node-inspector')?.querySelector('header strong')?.textContent;
-  if (name) button.setAttribute('aria-label', button.textContent + ' · ' + name);
+  if (name) button.setAttribute('aria-label', button.title + ' · ' + name);
   button.disabled = !active && ignored.size >= IGNORE_LIMIT;
 }
 
@@ -81,9 +82,10 @@ export function watchIgnored(listener: (ids: ReadonlySet<string>) => void): () =
 export function ignoreNodeButton(owner: Document, id: string, label: string): HTMLButtonElement {
   const button = owner.createElement('button');
   button.className = 'node-follow-ignore';
+  button.innerHTML = '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="7"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4 4l16 16"/></svg>';
   button.type = 'button';
   updateButton(button, id);
-  button.setAttribute('aria-label', button.textContent + ' · ' + label);
+  button.setAttribute('aria-label', button.title + ' · ' + label);
   button.addEventListener('click', () => toggleIgnored(id));
   return button;
 }

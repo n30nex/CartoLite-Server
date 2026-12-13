@@ -153,6 +153,9 @@ export function createNodeInspectorContent(
     region.textContent = options.regionLabel; titleWrap.append(region);
   }
   header.append(titleWrap);
+  if (options.follow || options.onProfile || options.onInspectConnection) {
+    header.append(ignoreNodeButton(ownerDocument, model.node.id, model.node.label));
+  }
   if (options.onProfile || options.onInspectConnection) header.append(favouriteButton(ownerDocument, model.node.id));
   if (options.onInspectConnection) {
     const map = ownerDocument.createElement('a'); map.className = 'inspector-map-link'; map.textContent = t('Map');
@@ -174,9 +177,6 @@ export function createNodeInspectorContent(
   appendFact(ownerDocument, facts, 'Coordinates', `${model.node.lat.toFixed(4)}, ${model.node.lng.toFixed(4)}`);
   appendFact(ownerDocument, facts, 'Neighbours', String(model.neighbors.length));
   root.append(facts);
-  if (options.follow || options.onProfile || options.onInspectConnection) {
-    root.append(ignoreNodeButton(ownerDocument, model.node.id, model.node.label));
-  }
 
   const heading = ownerDocument.createElement('h3');
   heading.textContent = model.neighbors.length === 0 ? t('No neighbours in this route window')

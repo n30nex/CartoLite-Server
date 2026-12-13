@@ -144,7 +144,8 @@ html:root[data-mobile-dock="true"] .find-panel .node-search-results:not(:empty) 
 /* Shared by the map, Terminal, Netgraph and Chronoscope. */
 #follow-card .follow-actions { display:flex; gap:4px; flex-wrap:wrap; }
 #follow-card .follow-actions button { flex:1 1 auto; min-width:0; padding-inline:5px; }
-.node-inspector:has(> .node-follow-ignore) { grid-template-rows:auto auto auto auto minmax(0,1fr); }
+.node-inspector > header:has(.node-follow-ignore) { gap:5px; }
+.node-inspector > header:has(.node-follow-ignore) > div { flex:1; }
 #follow-ignore {
   box-sizing:border-box; width:min(370px,calc(100vw - 24px)); padding:14px; margin:auto;
   max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px - env(safe-area-inset-bottom));
@@ -166,7 +167,8 @@ html:root[data-mobile-dock="true"] .find-panel .node-search-results:not(:empty) 
   flex:none; min-height:44px; padding:5px 10px; border-radius:var(--radius-control); border:1px solid var(--panel-border);
   background:var(--panel-raised); color:var(--ink-strong); font:inherit; font-weight:600; cursor:pointer;
 }
-.node-inspector .node-follow-ignore { margin:0 10px; font-size:12px; }
+.node-inspector .node-follow-ignore { padding:0; width:44px; display:grid; place-items:center; }
+.node-inspector .node-follow-ignore[aria-pressed="true"] { background:var(--selected); color:var(--warning); border-color:currentColor; }
 #follow-ignore button:enabled:hover, .node-inspector .node-follow-ignore:enabled:hover { background:var(--selected); }
 #follow-ignore button:disabled, .node-inspector .node-follow-ignore:disabled { color:var(--disabled); cursor:default; }
 #follow-ignore :focus-visible, .node-follow-ignore:focus-visible { outline:2px solid var(--focus-ring); outline-offset:-2px; }

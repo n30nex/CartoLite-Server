@@ -71,6 +71,10 @@ test.describe('@first-paint', () => {
         performance.getEntriesByType('mark').filter(m => m.name.startsWith('cartolite:')).map(m => [m.name, Math.round(m.startTime)])
       ));
       expect(await page.evaluate(() => performance.getEntriesByName('fixture:extra-detail').length)).toBe(0);
+      if (info.project.name === 'mobile-webkit' || info.project.name === 'mobile') {
+        expect(marks['cartolite:initial-mesh']).toBeGreaterThanOrEqual(marks['cartolite:state']!);
+        expect(marks['cartolite:initial-mesh']).toBeLessThanOrEqual(marks['cartolite:nodes-rendered']!);
+      }
       console.log('First mesh paint with provider held', info.project.name, marks);
       await info.attach('first-paint-ms', { body: JSON.stringify(marks), contentType: 'application/json' });
     } finally {
@@ -79,6 +83,7 @@ test.describe('@first-paint', () => {
     }
     await page.waitForLoadState('load');
     await expect(page.locator('#map')).toHaveAttribute('data-render-state', 'idle');
+    await expect(page.locator('.mesh-startup')).toHaveCount(0);
     expect(snapshots).toBe(1);
     expect(configs).toBe(1);
     await expect(page.locator('#status')).toHaveAttribute('title', '3 nodes · 1 route');
