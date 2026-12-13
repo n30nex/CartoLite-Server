@@ -1,3 +1,4 @@
+import { updateScopeSurface } from './scopeSurface';
 import { drawFirstMesh } from './firstMesh';
 import { LinkProfile } from './linkProfile';
 import { installStationIcons } from './stationIcons';
@@ -188,6 +189,7 @@ export class LiveMap {
   #scopePalette: string[] = [];
   #scopeEpoch = 0;
   #scopeDataSignature = '';
+  #gridRefresh?: number;
   #scopeClusterActive = false;
   #destroyed = false;
   #scopeInspectorOpen = false;
@@ -358,6 +360,7 @@ export class LiveMap {
     this.map.on('style.load', styleReady);
     this.map.on('load', installInitialLayers);
     this.map.once('remove', cancel);
+    this.map.once('remove', () => window.clearTimeout(this.#gridRefresh));
     this.map.on('movestart', () => { this.container.dataset.cameraMoving = 'true'; });
     this.map.on('sourcedata', (event) => {
       if (this.#buildingSourceID && event.sourceId === this.#buildingSourceID) {
@@ -455,6 +458,12 @@ export class LiveMap {
         const identityChanged = !previous || previous.label !== node.label || previous.role !== node.role || previous.observer !== node.observer;
         this.#nodesByID.set(node.id, node);
         if (moved) heatNodeIDs.add(node.id);
+        if (moved && this.#scopeSettings.enabled && this.#scopeSettings.regions && this.#scopeNodes.has(node.id) && this.#gridRefresh === undefined) {
+          this.#gridRefresh = window.setTimeout(() => {
+            this.#gridRefresh = undefined;
+            if (this.#layersReady && !this.#destroyed) this.#updateScopeSurface();
+          }, 500);
+        }
         if (moved || identityChanged || this.#markerRanks.get(node.id) !== nodeLabelPriority(node, now)) {
           repaint.push(node.id);
         }
@@ -521,6 +530,7 @@ export class LiveMap {
     this.#clustersHydrated = false;
     this.#clusterFeatureIDs.clear();
     if (this.#clustersVisible) this.#populateClusters(nodes);
+    if (this.#scopeSettings.enabled) this.#updateScopeSurface();
 
     this.#routeDataDirty = true;
     this.#rebuildAllRoutes = true;
@@ -962,7 +972,7 @@ export class LiveMap {
   setScopes(snapshot: ScopeSnapshot | undefined, settings: ScopeSettings): void {
     if (snapshot === this.#scopeSnapshot && JSON.stringify(settings) === JSON.stringify(this.#scopeSettings)) return;
     this.#scopeSnapshot = snapshot;
-    const signature = JSON.stringify([snapshot?.nodes, settings]);
+    const signature = JSON.stringify([snapshot?.nodes, settings.enabled, settings.hours, settings.focus, settings.mode]);
     const changed = signature !== this.#scopeDataSignature;
     this.#scopeDataSignature = signature;
     if (settings.enabled) this.dismissMesh?.();
@@ -973,6 +983,7 @@ export class LiveMap {
     this.container.dataset.scopeMode = settings.mode;
     this.container.dataset.scopeFocus = settings.focus ?? '';
     if (changed) this.#refreshScopeNodes();
+    else if (this.#layersReady) this.#updateScopeSurface();
     if (this.#selectedNodeID) this.#renderNodeInspector(true);
   }
 
@@ -1038,6 +1049,21 @@ export class LiveMap {
     this.map.setFilter(CLUSTER_HIGHLIGHT_LAYER_ID, clusterIDFilter(null));
   }
 
+  #updateScopeSurface(): void {
+    const settings = this.#scopeSettings;
+    if (!settings.enabled && !this.map.getLayer('scope-members')) return;
+    const members: NodeV2[] = [];
+    if (settings.enabled && settings.regions) {
+      for (const [id, evidence] of this.#scopeNodes) {
+        const node = this.#nodesByID.get(id);
+        if (!node || !validEndpoint(node)) continue;
+        const names = scopeMembership(evidence, settings.hours);
+        if (settings.focus ? names.has(settings.focus) : names.size > 0) members.push(node);
+      }
+    }
+    updateScopeSurface(this.map, settings, members, this.#lightScene());
+  }
+
   #applyScopePaint(): void {
     if (!this.#layersReady || !this.map.getLayer('clusters')) return;
     const enabled = this.#scopeSettings.enabled;
@@ -1052,14 +1078,20 @@ export class LiveMap {
     this.map.setPaintProperty(NODE_LABEL_LAYER_ID, 'text-opacity', enabled && this.#scopeSettings.focus
       ? ['case', ['==', ['coalesce', ['get','scopeMatch'], 1], 0], .28, .96] : .96);
     if (!enabled) applyOverlayPalette(this.map, this.#originalOverlayColors, light);
+    this.#updateScopeSurface();
     this.container.dataset.scopeRenderState = 'ready';
   }
 
   scopeLegend(): { name: string; members: number; repeats: number; color: string }[] {
     const rows = new Map<string, { name: string; members: number; repeats: number; color: string }>();
     const bounds = this.map.getBounds();
+    const width = this.container.clientWidth, height = this.container.clientHeight;
     for (const node of this.#nodesByID.values()) {
+      if (!this.#scopeNodes.has(node.id) || !validEndpoint(node)) continue;
       if (!inScopeBounds(node.lng, node.lat, [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()])) continue;
+      // The bounding box overcounts both corners of a rotated or tilted map.
+      const point = this.map.project([node.lng, node.lat]);
+      if (!(point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= height)) continue;
       for (const [name, count] of scopeMembership(this.#scopeNodes.get(node.id), this.#scopeSettings.hours)) {
         const row = rows.get(name) ?? { name, members: 0, repeats: 0, color: this.#scopePalette.includes(name) ? scopeColor(name, this.#lightScene()) : scopeNeutral(this.#lightScene()) };
         row.members++; row.repeats += count; rows.set(name, row);

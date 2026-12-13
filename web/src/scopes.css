@@ -6,13 +6,13 @@
 .scope-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .scope-actions button, .scope-legend-list button { min-height: 40px; color: var(--ink-strong); background: var(--field-bg); border: 1px solid var(--panel-border); border-radius: 7px; padding: 6px 9px; font: inherit; cursor: pointer; }
 .scope-status, .scope-legend-list p { font-size: 11px; line-height: 1.5; white-space: normal; margin: 8px 0; }
-.scope-legend-list { position: absolute; bottom: calc(100% + 8px); left: 0; width: min(340px, calc(100vw - 24px)); max-height: min(320px, 45dvh); overflow: auto; overscroll-behavior: contain; padding: 10px; border-radius: 10px; }
+.scope-legend-list { position: absolute; bottom: calc(100% + 8px); left: 0; width: min(340px, calc(100vw - 24px)); max-height: min(330px, 44dvh); overflow: auto; overscroll-behavior: contain; padding: 10px; border-radius: 10px; }
 /* A closed disclosure must not reopen with its previous theme's surface. */
 html:root .scope-legend-list.glass { transition: none; }
 @media (min-width: 901px) and (pointer: fine) {
   .scope-legend-list { position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: calc(var(--dock-bottom, 12px) + var(--dock-height, 42px) + 12px); max-height: min(320px, 45dvh, calc(100dvh - var(--dock-bottom, 12px) - var(--dock-height, 42px) - 36px)); }
 }
-.scope-legend-list button { display: grid; grid-template-columns: 9px minmax(0,1fr) auto; align-items: center; gap: 8px; width: 100%; margin: 4px 0; text-align: left; }
+.scope-legend-list button { display: grid; grid-template-columns: 9px minmax(0,1fr) minmax(4ch,auto) minmax(8ch,auto); align-items: center; gap: 8px; width: 100%; margin: 4px 0; text-align: left; }
 .scope-legend-list button span { overflow-wrap: anywhere; }
 .scope-legend-list button i { width: 8px; height: 8px; border-radius: 50%; outline: 1px solid var(--ink-strong); outline-offset: 1px; }
 .scope-legend-list button[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -30,3 +30,62 @@ html:root .scope-legend-list.glass { transition: none; }
 .scope-evidence small { display: block; line-height: 1.5; }
 .scope-controls button:focus-visible, .scope-legend button:focus-visible, .scope-legend summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (max-width: 620px), (pointer: coarse) { .scope-controls button, .scope-legend-list button, .scope-options select { min-height: 44px; } .scope-legend { max-width: 55vw; } }
+
+/* The map shortcut remains clear of the phone legend, safe area and credits. */
+html:root #app .scope-quick {
+  position:fixed; z-index:6; top:max(12px,env(safe-area-inset-top)); right:max(12px,env(safe-area-inset-right));
+  display:flex; align-items:center; justify-content:center; gap:7px;
+  height:44px; min-width:44px; padding:0 13px; border-radius:14px;
+  color:var(--ink-strong); font:inherit; font-weight:650; font-size:13px; cursor:pointer;
+}
+.scope-quick svg,.scope-toggle i { color:var(--focus-ring); }
+html:root #app .scope-quick[aria-pressed="true"] {
+  border-color:var(--focus-ring);
+  background:linear-gradient(115deg, color-mix(in srgb,var(--focus-ring) 16%,transparent), transparent),var(--panel-solid);
+  box-shadow:0 0 16px color-mix(in srgb,var(--focus-ring) 14%,transparent), var(--panel-shadow);
+}
+html:root #app .scope-quick:hover,html:root #app .scope-quick:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }
+.scope-quick[data-stale="true"][aria-pressed="true"]::after { content:""; position:absolute; right:4px; top:4px; border-radius:50%; background:#e39c30; width:7px; height:7px; }
+html:root[data-wall-idle] #app .scope-quick:not(:focus-visible),html:root[data-terminal-flight] #app .scope-quick { visibility:hidden; }
+.scope-toggle i { width:26px; height:15px; border:1px solid var(--panel-border); border-radius:10px; display:flex; align-items:center; padding:2px; }
+.scope-toggle i::after { content:""; width:9px; height:9px; border-radius:50%; background:var(--muted); }
+.scope-toggle[aria-pressed=true] i { justify-content:flex-end; border-color:currentColor; }
+.scope-toggle[aria-pressed=true] i::after { background:currentColor; }
+.scope-choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin-top:8px; }
+.scope-choices button { cursor:pointer; background:var(--field-bg); border:1px solid var(--panel-border); color:var(--ink-strong); padding:3px; border-radius:10px; font:inherit; position:relative; }
+.scope-choices button[aria-pressed=true] { border-color:var(--focus-ring); background:var(--selected); }
+.scope-choices button[aria-pressed=true]::after {
+  content:"✓"; font-size:13px; font-weight:800; display:grid; place-items:center; position:absolute;
+  top:7px; right:7px; width:19px; height:19px; border-radius:50%; background:var(--panel-solid); color:var(--focus-ring);
+}
+.scope-choices span { display:block; padding:5px 0; font-weight:650; }
+.scope-choices i { display:block; height:42px; border-radius:7px; background:#111b2d; }
+.scope-choices .scope-density i { background:#071823 url('./assets/scope-atlas.jpg') center/cover; }
+.scope-choices .scope-regions i {
+  background-color:#0b1827;
+  background-image:linear-gradient(90deg, #7cc8f685 1px,transparent 1px), linear-gradient(#9cbfff77 1px,transparent 1px),
+    linear-gradient(90deg,#234e74 25%,#2e395a 25% 50%,#144e4b 50% 75%,#193349 75%);
+  background-size:25% 100%,100% 50%,100% 100%;
+}
+.scope-options .scope-info { margin-top:8px; border-top:1px solid var(--panel-border); padding:0; }
+.scope-info summary { cursor:pointer; min-height:40px; padding:12px 2px 8px; color:var(--ink); }
+.scope-info p,.scope-toast:not(:empty) { display:block; margin:6px 0; color:var(--ink); line-height:1.55; font-size:12px; }
+.scope-toast:empty { display:none; }
+.scope-legend-list .scope-legend-note { display:grid; grid-template-columns:1fr auto minmax(8ch,auto); text-align:right; padding:0 10px; gap:8px; color:var(--ink-strong); font-size:11px; }
+.scope-legend-note strong { text-align:left; }
+.scope-legend-list button { position:relative; font-size:12px; min-height:44px; }
+.scope-legend-list small { font-size:11px; text-align:right; }
+.scope-legend-list button[data-scope]::after { content:""; position:absolute; bottom:0; left:7px; right:7px; height:2px; transform-origin:left; transform:scaleX(var(--membership)); border-radius:1px; background:var(--scope-tint); opacity:.82; }
+.scope-legend-list button:hover,.scope-legend-list button[aria-pressed="true"] { border-color:var(--scope-tint); }
+.scope-legend-list button.scope-reset { display:block; }
+html:root[data-text-size=large] #app :is(.scope-quick,.scope-choices button,.scope-legend-list button,.scope-legend-list small,.scope-info p) {font-size:14px;}
+@media(max-width:900px),(pointer:coarse) {
+  html:root #app .scope-quick { left:max(12px,env(safe-area-inset-left)); right:auto; top:max(68px,calc(env(safe-area-inset-top) + 64px)); border-radius:12px; }
+  html:root #app:has(.layers-disclosure[open], .find-panel:not([hidden]), .sound-panel:not([hidden]), #view-panel:not([hidden])) .scope-quick { visibility:hidden; }
+  html:root #app .scope-legend-list { position:fixed; left:max(8px,env(safe-area-inset-left)); bottom:calc(var(--dock-bottom,12px) + var(--dock-height,44px) + 72px); width:min(342px,calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right))); max-height:min(344px,calc(100dvh - var(--dock-height,44px) - var(--dock-bottom,12px) - 144px - env(safe-area-inset-top))); padding:7px; }
+  html:root #app .scope-legend[open] { z-index:11; }
+}
+@media(max-height:520px),(max-width:359px) {
+  html:root #app .scope-quick { padding:0; }
+  .scope-quick span { display:none; }
+}
