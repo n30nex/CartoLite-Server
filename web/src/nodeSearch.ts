@@ -31,11 +31,6 @@ export function mountNodeSearchControl(): void {
     button.click();
     button.focus({ preventScroll: true });
   });
-  button.addEventListener('click', () => {
-    if (panel.hidden && document.documentElement.dataset.mobileDock === 'true') {
-      main.querySelector<HTMLElement>('.maplibregl-ctrl-attrib[open] > summary')?.click();
-    }
-  }, { capture: true });
 }
 
 export function wireNodeSearch(options: {

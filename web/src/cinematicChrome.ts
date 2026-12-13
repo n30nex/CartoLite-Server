@@ -72,6 +72,9 @@ export function mountCinematicDock(): void {
     if (closing || !(event.target instanceof Element)) return;
     const owner = event.target.closest<HTMLButtonElement>('button');
     if (!owner || !(owner.matches(openTriggers) || owner.matches('#follow-button,#terrain-shortcut,#graph-3d-button'))) return;
+    if (document.documentElement.dataset.mobileDock === 'true') {
+      document.querySelector<HTMLElement>('.maplibregl-ctrl-attrib[open] > summary')?.click();
+    }
     document.querySelector('#region-filter[open]')?.removeAttribute('open');
     closing = true;
     for (const button of document.querySelectorAll<HTMLButtonElement>(openTriggers)) {

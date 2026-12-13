@@ -161,8 +161,16 @@ test.describe('UI audit', () => {
     await page.setViewportSize({ width: 568, height: 320 });
     await visualFixture(page); await page.goto(path);
     await expect(page.locator('html')).toHaveAttribute('data-fixture-stream', 'ready');
+    if (path !== '/netgraph/') {
+      const credits = page.locator('.maplibregl-ctrl-attrib-inner');
+      const toggle = page.locator('.maplibregl-ctrl-attrib-button');
+      await expect(credits).toBeHidden();
+      await toggle.click();
+      await expect(credits).toBeVisible();
+    }
     await page.locator('#follow-button').click(); await visualPacket(page, 1);
     const card = page.locator('#follow-card'); await expect(card).toContainText('Visual Alpha');
+    if (path !== '/netgraph/') await expect(page.locator('.maplibregl-ctrl-attrib-inner')).toBeHidden();
     for (const large of [false, true]) {
       if (large) {
         await viewTool(page, '#display-button,#display-shortcut');
