@@ -684,7 +684,9 @@ export class LiveMap {
       const previous = this.#routeHeat.get(id);
       if (previous) {
         for (const endpointID of previous.endpointIDs) {
-          this.#heatScores.set(endpointID, Math.max(0, (this.#heatScores.get(endpointID) ?? 0) - previous.score));
+          const remaining = (this.#heatScores.get(endpointID) ?? 0) - previous.score;
+          if (remaining > 0) this.#heatScores.set(endpointID, remaining);
+          else this.#heatScores.delete(endpointID);
           addKindHeat(this.#heatKindScores, endpointID, previous.kind, -previous.score);
           touched.add(endpointID);
         }
@@ -1120,8 +1122,10 @@ export class LiveMap {
 
   #syncHeatMode(): void {
     if (!this.#layersReady || !this.map.getLayer(DENSE_HEAT)) return;
+    // Count activity before the 600-point presentation budget is applied.
+    // The small rendered subset cannot tell us the density of this feed.
     const mode = !this.#heatmapVisible ? 'off'
-      : compactHeat(this.#heatFeatureIDs.size, displayPreferences().quality) ? 'points' : 'density';
+      : compactHeat(this.#heatScores.size, displayPreferences().quality) ? 'points' : 'density';
     if (this.#heatMode === mode) return;
     this.#heatMode = mode;
     this.container.dataset.heatMode = mode;
