@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
 
-[What changed in 0.15.2](docs/releases/0.15.2.md) · Press **/** to find a node. Use the view menu to explore the other live scenes.
+[What changed in 0.15.3](docs/releases/0.15.3.md) · Press **/** to find a node. Use the view menu to explore the other live scenes.
 
 # CartoLite Server
 
@@ -82,6 +82,8 @@ Leave it empty for Map and Netgraph only. This also applies to upgrades: set the
 </p>
 
 ## Built for everyday use
+
+**Follow → Ignore** skips the selected nodes in every Follow area. Pick a node from the current activity, search by label or use **Ignore in Follow** on its card. **Allow** and **Clear list** undo the choice. This browser remembers the list for this site. Packets still animate and sound as usual.
 
 - **Find, inspect and follow:** search public node names, inspect confirmed neighbours and routes, or use ten-second Live Follow with a countdown, area/node scopes and Hold/Next controls.
 - **Make it yours:** Aurora, Glacier, Ember and Violet interface palettes; light/dark panels; Night, Daylight and Streets scenes; six route presets and advanced line controls. Terminal has its own colour/font studio.

@@ -491,3 +491,5 @@ html:lang(fr-CA) .layer-toggles .control-button { white-space: normal; line-heig
 :root:not([data-terminal]) #layers-panel .map-layer-group > summary { letter-spacing:.01em; }
 :root:not([data-terminal]) #layers-panel .layer-hint { line-height:1.45; }
 :root:not([data-text-size="large"]) #layers-panel .layer-toggles .control-button[aria-pressed] { font-size:12px; }
+
+#map .mesh-startup { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }

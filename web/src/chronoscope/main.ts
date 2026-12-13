@@ -118,7 +118,7 @@ function selectNode(id: string | null) {
 function renderNodeDetails(id: string): boolean {
   if(!renderer||!store)return false;
   const model=buildNodeInspectorModel(id,renderer.nodes,store.adjacentRoutes(id),trafficNow(),15*60_000);if(!model){inspector.hidden=true;return false;}
-  replaceInspector(inspector,createNodeInspectorContent(document,model,{windowLabel:'15 min',onClose:()=>selectNode(null),onSelectNeighbor:next=>selectNode(next)}));
+  replaceInspector(inspector,createNodeInspectorContent(document,model,{follow:true,windowLabel:'15 min',onClose:()=>selectNode(null),onSelectNeighbor:next=>selectNode(next)}));
   const links=document.createElement('div');links.className='chrono-links';for(const [label,path]of [['Open Map','/'],['Open Netgraph','/netgraph/']]as const){const a=document.createElement('a');a.textContent=label;a.href=`${path}?node=${encodeURIComponent(id)}`;links.append(a);}inspector.append(links);
   inspector.setAttribute('aria-label','Selected node details');inspector.hidden=false;return true;
 }
@@ -177,7 +177,7 @@ async function start() {
     });
     applySettings();
     refreshSearch=wireNodeSearch({input:required<HTMLInputElement>('node-search'),results:required('node-search-results'),metrics:stage,search:q=>searchNodes(scene.nodes.values(),q),select:id=>{selectNode(id);closePanels();inspector.querySelector<HTMLButtonElement>('button')?.focus();},dismiss:()=>{closePanels();required('find-button').focus();}});
-    const following=mountGraphFollow({holdView(){},selectedNode:()=>selected,captureFollowArea(){const ids=new Set([...scene.nodes.values()].filter(n=>{const p=scene.projectEndpoint(n);return p.x>=0&&p.y>=0&&p.x<=stage.clientWidth&&p.y<=stage.clientHeight;}).map(n=>n.id));return id=>ids.has(id);},nodeInRegions:id=>scene.nodeInRegions(id),projectEndpoint:endpoint=>scene.projectEndpoint(endpoint),followPacket:packet=>{if(!scene.frozen)scene.focusNode(packet.mode==='observer'?packet.observer.id:packet.segments[0]!.from.id);}},id=>selectNode(id),stage);director=following;
+    const following=mountGraphFollow({getNodes:()=>scene.nodes,holdView(){},selectedNode:()=>selected,captureFollowArea(){const ids=new Set([...scene.nodes.values()].filter(n=>{const p=scene.projectEndpoint(n);return p.x>=0&&p.y>=0&&p.x<=stage.clientWidth&&p.y<=stage.clientHeight;}).map(n=>n.id));return id=>ids.has(id);},nodeInRegions:id=>scene.nodeInRegions(id),projectEndpoint:endpoint=>scene.projectEndpoint(endpoint),followPacket:packet=>{if(!scene.frozen)scene.focusNode(packet.mode==='observer'?packet.observer.id:packet.segments[0]!.from.id);}},id=>selectNode(id),stage);director=following;
     const liveFeed=new LiveFeed(initial,{
       onConnection(value){connected=value;updateStatus();},
       onNode(event){const previous=scene.nodes.get(event.node.id);liveStore.upsertNode(event.node,event.seq);if(!previous||previous.lat!==event.node.lat||previous.lng!==event.node.lng){areasDirty=true;void refreshAreas();}},

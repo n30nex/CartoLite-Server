@@ -1,3 +1,4 @@
+import { RouteWindowIndex } from './routeWindow';
 import { showLinkProgress } from '../linkProfile';
 import { trafficNow } from '../clock';
 import { arrangeRegions, loadRegionLayout, regionComponents, regionOffsetLimit, saveRegionLayout } from './regionLayout';
@@ -49,7 +50,6 @@ import {
   graphTopologyChanged,
   netgraphWindowMS,
   routeTopology,
-  routesInWindow,
   type NetgraphLayout,
   type NetgraphWindow,
 } from './layout';
@@ -153,8 +153,7 @@ export class NetgraphRenderer implements ViewportProjector {
   #regionMask = this.#regionLayout.regions === null ? null : new Set(this.#regionLayout.regions);
   #regionLabels: Array<LabelRect & { code: string }> = [];
   #regionDrag?: { code: string; origin: ScreenPoint; projection: GraphProjection; anchor: ScreenPoint };
-  #visibleRoutes: RouteV2[] = [];
-  #visibleRouteIDs = new Set<string>();
+  #visible = new RouteWindowIndex();
   #screenNodes: ScreenNode[] = [];
   #routeWindow: NetgraphWindow = '15m';
   #selectedNodeID: string | null = null;
@@ -269,6 +268,8 @@ export class NetgraphRenderer implements ViewportProjector {
     let movedArea = false;
     if (changes.reset) this.#assignedAreas.clear();
     for (const node of changes.reset ? state.nodes : changes.nodes ?? []) {
+      const prior = !changes.reset && this.#nodesByID.get(node.id);
+      if (prior && prior.lat === node.lat && prior.lng === node.lng) continue;
       const area = nearestNetgraphArea(node.lat, node.lng);
       const previous = this.#assignedAreas.get(node.id);
       movedArea ||= Boolean(previous && previous.code !== area.code);
@@ -292,7 +293,9 @@ export class NetgraphRenderer implements ViewportProjector {
           if (this.#coordinateNodeIDs.get(key) === node.id) this.#coordinateNodeIDs.delete(key);
         }
         this.#nodesByID.set(node.id, node);
-        this.#coordinateNodeIDs.set(coordinateKey(node.lng, node.lat), node.id);
+        if (!previous || previous.lng !== node.lng || previous.lat !== node.lat) {
+          this.#coordinateNodeIDs.set(coordinateKey(node.lng, node.lat), node.id);
+        }
       }
       const now = trafficNow();
       const cutoff = now - netgraphWindowMS(this.#routeWindow);
@@ -323,15 +326,13 @@ export class NetgraphRenderer implements ViewportProjector {
       this.#residueDirty = true;
       this.#nodesDirty = true;
       visualChange = true;
-    }
-
-    if (changes.reset || changes.routes?.length) {
-      this.#visibleRoutes = this.#routesInRegions(routesInWindow(state.routes, trafficNow(), this.#routeWindow));
-      this.#visibleRouteIDs = new Set(this.#visibleRoutes.map((route) => route.id));
+    } else if (changes.routes?.length && !this.#visible.patch(changes.routes,
+      trafficNow() - netgraphWindowMS(this.#routeWindow), this.#inRegions)) {
+      visualChange = this.refreshRouteWindow() || visualChange;
     }
     this.#stage.dataset.totalNodes = String(state.nodes.length);
     this.#stage.dataset.totalRoutes = String(state.routes.length);
-    this.#stage.dataset.visibleRoutes = String(this.#visibleRoutes.length);
+    this.#stage.dataset.visibleRoutes = String(this.#visible.items.length);
     this.#stage.dataset.renderApplyMs = (performance.now() - started).toFixed(1);
     if (!this.#initializedView && this.#layout.positions.size > 0) this.home(false);
     if (visualChange) {
@@ -349,12 +350,9 @@ export class NetgraphRenderer implements ViewportProjector {
   }
 
   refreshRouteWindow(now = trafficNow()): boolean {
-    const nextRoutes = this.#routesInRegions(routesInWindow([...this.#routesByID.values()], now, this.#routeWindow));
-    const nextIDs = new Set(nextRoutes.map((route) => route.id));
-    const changed = nextIDs.size !== this.#visibleRouteIDs.size
-      || [...nextIDs].some((routeID) => !this.#visibleRouteIDs.has(routeID));
-    this.#visibleRoutes = nextRoutes;
-    this.#visibleRouteIDs = nextIDs;
+    const changed = this.#visible.rebuild(this.#routesByID.values(),
+      now - netgraphWindowMS(this.#routeWindow), this.#inRegions);
+    const nextRoutes = this.#visible.items;
     this.#stage.dataset.visibleRoutes = String(nextRoutes.length);
     if (changed || nextRoutes.length > 0) {
       if (this.#selectedNodeID) this.#nodesDirty = true;
@@ -366,7 +364,7 @@ export class NetgraphRenderer implements ViewportProjector {
   // The window still retains every route; focus only changes what can be seen.
   hasFocusedConnections(): boolean {
     const focus = this.#focusIDs;
-    return focus ? this.#visibleRoutes.some(route => focus.has(route.fromId) && focus.has(route.toId)) : this.#visibleRoutes.length > 0;
+    return focus ? this.#visible.items.some(route => focus.has(route.fromId) && focus.has(route.toId)) : this.#visible.items.length > 0;
   }
 
   getRouteWindowMS(): number {
@@ -377,7 +375,7 @@ export class NetgraphRenderer implements ViewportProjector {
     return this.#nodesByID;
   }
 
-  getRoute(id: string): RouteV2 | undefined { return this.#visibleRouteIDs.has(id) ? this.#routesByID.get(id) : undefined; }
+  getRoute(id: string): RouteV2 | undefined { return this.#visible.has(id) ? this.#routesByID.get(id) : undefined; }
 
   regionForNode(id: string): string {
     const code = this.#layout.positions.get(id)?.areaCode;
@@ -398,9 +396,9 @@ export class NetgraphRenderer implements ViewportProjector {
   nodeInRegions(id: string): boolean {
     return !this.#regionMask || this.#regionMask.has(this.#layout.positions.get(id)?.areaCode ?? this.#assignedAreas.get(id)?.code ?? '');
   }
-  #routesInRegions(routes: RouteV2[]): RouteV2[] {
-    return this.#regionMask ? routes.filter(r => this.nodeInRegions(r.fromId) && this.nodeInRegions(r.toId)) : routes;
-  }
+  #inRegions = (route: RouteV2): boolean =>
+    !this.#regionMask || (this.nodeInRegions(route.fromId) && this.nodeInRegions(route.toId));
+
   #saveRegions(): void {
     this.#stage.dataset.layoutSaved = String(saveRegionLayout(this.#regionLayout));
     this.#callbacks.onViewChange?.();
@@ -419,7 +417,7 @@ export class NetgraphRenderer implements ViewportProjector {
     this.#clearPointers(); this.#cancelViewAnimation();
     this.#regionLayout.regions = regions === null ? null : [...new Set(regions)];
     this.#regionMask = regions === null ? null : new Set(regions);
-    this.#refreshFocus(); this.refreshRouteWindow();
+    this.#refreshFocus();
     if (this.#selectedNodeID && !this.nodeInRegions(this.#selectedNodeID)) this.#callbacks.onNodeSelect(null);
     if (this.#selectedRouteID && !this.getRoute(this.#selectedRouteID)) this.#callbacks.onRouteSelect?.([]);
     this.#viewChanged(); this.#saveRegions(); this.home();
@@ -536,7 +534,7 @@ export class NetgraphRenderer implements ViewportProjector {
     if (this.#focusIDs && !this.#focusIDs.has(nodeID)) this.setFocus('all');
     const points = [anchor];
     for (const route of this.adjacentRoutes(nodeID)) {
-      if (!this.#visibleRouteIDs.has(route.id)) continue;
+      if (!this.#visible.has(route.id)) continue;
       const a = this.#nodePoint(route.fromId), b = this.#nodePoint(route.toId);
       if (!a || !b) continue;
       if (this.#focusIDs && (!this.#focusIDs.has(route.fromId) || !this.#focusIDs.has(route.toId))) this.setFocus('all');
@@ -916,29 +914,31 @@ export class NetgraphRenderer implements ViewportProjector {
 
   #drawRoutes(context: CanvasRenderingContext2D): void {
     const now = trafficNow();
-    const detail = displayPreferences().detail === 'complete' || this.#visibleRoutes.length < 2000;
+    const detail = this.#qualityMode() !== 'low' && (displayPreferences().detail === 'complete' || this.#visible.items.length < 2000);
     const selected = this.#selectedNodeID;
     const selectedRoutes = new Set(selected ? this.#adjacentRouteIDs.get(selected) : []);
     if (this.#selectedRouteID) selectedRoutes.add(this.#selectedRouteID);
     const inspecting = Boolean(selected || this.#selectedRouteID);
-    const groups = new Map<string, { kind: PacketKind; interArea: boolean; routes: RouteV2[] }>();
-    const recentGroups = new Map<string, { kind: PacketKind; ageBucket: number; intensity: number; interArea: boolean; routes: RouteV2[] }>();
-    for (const route of this.#visibleRoutes) {
+    const groups = new Map<string, { kind: PacketKind; interArea: boolean; paths: (readonly SurfacePoint[])[] }>();
+    const recentGroups = new Map<string, { kind: PacketKind; ageBucket: number; intensity: number; interArea: boolean; paths: (readonly SurfacePoint[])[] }>();
+    for (const route of this.#visible.items) {
       if (selectedRoutes.has(route.id)) continue;
+      const path = this.#routePath(route.fromId, route.toId);
+      if (!this.#pathVisible(path, 8)) continue;
       const kind = normalizePacketKind(route.lastKind);
       const interArea = this.#isInterAreaRoute(route);
       const scope = interArea ? 'inter' : 'local';
       const groupKey = `${kind}:${scope}`;
-      const group = groups.get(groupKey) ?? { kind, interArea, routes: [] };
-      group.routes.push(route);
+      const group = groups.get(groupKey) ?? { kind, interArea, paths: [] };
+      group.paths.push(path);
       groups.set(groupKey, group);
       const age = Math.max(0, now - route.lastHeard);
       if (detail && age <= 60 * 60_000) {
         const ageBucket = Math.min(3, Math.floor(age / (15 * 60_000)));
         const intensity = clamp(Math.round(route.intensity), 0, 4);
         const key = `${kind}:${ageBucket}:${intensity}:${scope}`;
-        const recent = recentGroups.get(key) ?? { kind, ageBucket, intensity, interArea, routes: [] };
-        recent.routes.push(route);
+        const recent = recentGroups.get(key) ?? { kind, ageBucket, intensity, interArea, paths: [] };
+        recent.paths.push(path);
         recentGroups.set(key, recent);
       }
     }
@@ -948,7 +948,7 @@ export class NetgraphRenderer implements ViewportProjector {
     for (const group of groups.values()) {
       context.setLineDash(lineDash());
       context.beginPath();
-      for (const route of group.routes) this.#appendRoute(context, route);
+      for (const path of group.paths) this.#appendPath(context, path);
       context.strokeStyle = lightScene() ? 'rgba(249, 252, 245, 0.85)' : 'rgba(3, 14, 19, 0.8)';
       context.lineWidth = displayPreferences().width + 1.5;
       context.globalAlpha = inspecting ? 0.1 : displayPreferences().opacity;
@@ -959,10 +959,10 @@ export class NetgraphRenderer implements ViewportProjector {
       context.stroke();
     }
 
-    for (const group of this.#qualityMode() === 'low' ? [] : recentGroups.values()) {
+    for (const group of recentGroups.values()) {
       context.setLineDash(lineDash());
       context.beginPath();
-      for (const route of group.routes) this.#appendRoute(context, route);
+      for (const path of group.paths) this.#appendPath(context, path);
       const ageStrength = 1 - (group.ageBucket + 0.5) / 4;
       context.strokeStyle = colorWithAlpha(PACKET_KIND_COLORS[group.kind], ageStrength * (inspecting ? 0.08 : group.interArea ? 0.19 : 0.3));
       context.lineWidth = displayPreferences().width + group.intensity * 0.12;
@@ -973,7 +973,7 @@ export class NetgraphRenderer implements ViewportProjector {
       context.setLineDash([]);
       for (const routeID of selectedRoutes) {
         const route = this.#routesByID.get(routeID);
-        if (!route || !this.#visibleRouteIDs.has(route.id)) continue;
+        if (!route || !this.#visible.has(route.id)) continue;
         const color = PACKET_KIND_COLORS[normalizePacketKind(route.lastKind)];
         context.beginPath();
         this.#appendRoute(context, route);
@@ -1007,7 +1007,7 @@ export class NetgraphRenderer implements ViewportProjector {
     const selectedNeighbors = new Set<string>();
     for (const routeID of selectedRoutes) {
       const route = this.#routesByID.get(routeID);
-      if (!route || !this.#visibleRouteIDs.has(route.id)) continue;
+      if (!route || !this.#visible.has(route.id)) continue;
       selectedNeighbors.add(route.fromId); selectedNeighbors.add(route.toId);
     }
     const nodeRecords: ScreenNode[] = [];
@@ -1741,7 +1741,7 @@ export class NetgraphRenderer implements ViewportProjector {
       ...this.#residue.map(r => r.routeId),
       ...this.#activeRoutes.flatMap(a => a.packet.segments.map(s => s.routeId)),
     ]);
-    for (const route of this.#visibleRoutes) {
+    for (const route of this.#visible.items) {
       if (lit && !lit.has(route.id)) continue;
       const path = this.#routePath(route.fromId, route.toId);
       const distance = distanceToGraphPath(path, x, y);

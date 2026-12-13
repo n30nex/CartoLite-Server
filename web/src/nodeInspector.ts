@@ -1,3 +1,4 @@
+import { ignoreNodeButton } from './followIgnore';
 import { isFrench, t } from './language';
 import { favouriteButton } from './favourites';
 import { trafficNow } from './clock';
@@ -128,6 +129,7 @@ export function createNodeInspectorContent(
     now?: number;
     regionLabel?: string;
     windowLabel?: string;
+    follow?: boolean;
     onClose?: () => void;
     onSelectNeighbor: (nodeID: string) => void;
     onInspectConnection?: (nodeID: string) => void;
@@ -151,6 +153,9 @@ export function createNodeInspectorContent(
     region.textContent = options.regionLabel; titleWrap.append(region);
   }
   header.append(titleWrap);
+  if (options.follow || options.onProfile || options.onInspectConnection) {
+    header.append(ignoreNodeButton(ownerDocument, model.node.id, model.node.label));
+  }
   if (options.onProfile || options.onInspectConnection) header.append(favouriteButton(ownerDocument, model.node.id));
   if (options.onInspectConnection) {
     const map = ownerDocument.createElement('a'); map.className = 'inspector-map-link'; map.textContent = t('Map');

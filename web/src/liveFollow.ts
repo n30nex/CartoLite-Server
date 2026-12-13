@@ -4,6 +4,14 @@ import type { EndpointV2, PacketView } from './types';
 
 export const FOLLOW_DWELL_MS = 10_000;
 
+// Filter on opaque public IDs only. A route is a single subject, even if
+// the excluded node is an intermediate relay rather than the first endpoint.
+export function ignoredByFollow(packet: PacketView, ids: ReadonlySet<string>): boolean {
+  if (!ids.size) return false;
+  return packet.mode === 'observer' ? ids.has(packet.observer.id)
+    : packet.segments.some(({ from, to }) => ids.has(from.id) || ids.has(to.id));
+}
+
 // One pending item bounds memory even during a busy feed. Prefer activity in
 // the current view; an equally relevant arrival replaces the older one.
 export class FollowQueue {
@@ -11,7 +19,20 @@ export class FollowQueue {
   #nextAt = 0;
   #heldAt?: number;
 
+  #ignored: ReadonlySet<string> = new Set();
+
+  setIgnored(ids: ReadonlySet<string>, current?: PacketView): boolean {
+    this.#ignored = ids;
+    if (this.#pending && ignoredByFollow(this.#pending.packet, ids)) this.#pending = undefined;
+    if (!current || !ignoredByFollow(current, ids)) return false;
+    this.#nextAt = 0;
+    return true;
+  }
+
+  accepts(packet: PacketView): boolean { return !ignoredByFollow(packet, this.#ignored); }
+
   offer(packet: PacketView, priority: number, now: number): void {
+    if (!this.accepts(packet)) return;
     if (!this.#pending || now - this.#pending.receivedAt > FOLLOW_DWELL_MS || priority >= this.#pending.priority) {
       this.#pending = { packet, priority, receivedAt: now };
     }

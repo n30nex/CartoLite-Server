@@ -7,6 +7,7 @@ import {
   applyClusterHighlightFilter,
   applyClusterVisibility,
   applyHeatmapFocus,
+  compactHeat,
   applyNodeFocus,
   applyNeighborRingVisibility,
   applyRouteHoverFilter,
@@ -788,4 +789,12 @@ describe('render readiness under continuous traffic', () => {
       expect(afterFirstPaint).toHaveBeenCalledOnce();
     } finally { request.mockRestore(); }
   });
+});
+
+it('keeps density fields at High and switches to weighted points on dense automatic maps', () => {
+  expect(compactHeat(0, 'auto')).toBe(false);
+  expect(compactHeat(1999, 'auto')).toBe(false);
+  expect(compactHeat(2000, 'auto')).toBe(true);
+  expect(compactHeat(4000, 'high')).toBe(false);
+  expect(compactHeat(100, 'economy')).toBe(true);
 });
