@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
 
-[What changed in 0.16.0](docs/releases/0.16.0.md) · Press **/** to find a node. Use the view menu to explore the other live scenes.
+[What changed in 0.17.0](docs/releases/0.17.0.md) · Press **/** to find a node. Open the current view in the dock to switch views.
 
 # CartoLite Server
 
@@ -8,15 +8,15 @@
 
 [Install with Docker](#quick-start) · [Live examples](#live-examples) · [Latest release](https://github.com/n30nex/CartoLite-Server/releases/latest) · [Deployment guide](docs/deployment.md)
 
-Turn a MeshCore MQTT feed into a geographic map, an interactive topology diagram and optional visual experiments. One small service, no database, and no map key required. Published images run on **Intel/AMD and ARM64**, including 64-bit Raspberry Pi hosts.
+Turn a MeshCore MQTT feed into a geographic map, an interactive topology diagram and an optional ASCII map. One small service, no database, and no map key required. Published images run on **Intel/AMD and ARM64**, including 64-bit Raspberry Pi hosts.
 
-![CartoLite Server's current map and compact layer controls](https://github.com/n30nex/CartoLite-Server/releases/latest/download/map-overview-desktop.png)
+![CartoLite map with scope controls](https://github.com/n30nex/CartoLite-Server/releases/download/v0.17.0/scope-focus-1280.png)
 
 *Current-release interface, captured in Actions with synthetic traffic. [More screenshots and verification](https://github.com/n30nex/CartoLite-Server/releases/latest).*
 
 ## Live examples
 
-- [Canada](https://carto.canadaverse.org/) — the Canada edition, with Labs and its Android app.
+- [Canada](https://carto.canadaverse.org/) — the Canada edition, with its Android app.
 - [EastMesh](https://carto.eastmesh.au/)
 - [Flatus Lifir](https://move.flatuslifir.is/)
 
@@ -57,28 +57,21 @@ docker compose logs --tail=100 -f cartolite
 
 ## Choose your pages
 
-**Map and Netgraph are always enabled.** Other pages are optional:
+**Map and Netgraph are always enabled.** Terminal is optional.
 
 | View | What you can do |
 |---|---|
-| **Map** | Watch confirmed hops on a geographic map; explore terrain, buildings, heatmaps and optional 3D. |
+| **Map** | Watch confirmed hops on a geographic map. Explore terrain, buildings, heatmaps and optional 3D. |
 | **Netgraph** | Follow the topology with recognizable geographic groups, optional 3D, region filters and draggable region layouts. |
-| **Terminal** | Turn the map into a live BBS display with Braille, ASCII, pixel and cel-shaded modes, six presets, custom colours and fonts. |
-| **Chronoscope** | Orbit a growing, session-only sculpture of observed packets and routes. |
-| **Firehose** | Watch linked packet beads tumble into a 3D box; tilt it to pour them out. |
-| **Pachinko** | Watch individual packets bounce into colour-coded buckets and overflow into a drain. |
+| **Terminal** | Explore the same traffic in Braille, ASCII, pixel or cel-shaded styles with your own colours and fonts. |
 
-Enable any subset in `.env`, then apply the matching release's Compose file:
+Open the current view button to switch destinations. Select a station first to carry it across views. Netgraph shows stations with confirmed connections. Use **3D** for terrain or to orbit the graph.
 
-```dotenv
-EXTRA_PAGES=terminal,chronoscope,firehose,pachinko
-```
-
-Leave it empty for Map and Netgraph only. This also applies to upgrades: set the extra pages you want to keep before recreating the service. The icon dock groups the experiments, and phones use one compact View picker. Labs and the native Android app belong to the Canada edition.
+To add Terminal, set "EXTRA_PAGES=terminal" in .env and recreate the service with the matching Compose file. Leave the value empty for Map and Netgraph only. Existing lists with retired page names still start. See the [upgrade guide](docs/deployment.md#choose-the-pages-on-your-server).
 
 <p>
-  <img src="https://github.com/n30nex/CartoLite-Server/releases/latest/download/firehose-active-flow-desktop.png" width="49%" alt="Luminous packets falling into the Firehose box">
-  <img src="https://github.com/n30nex/CartoLite-Server/releases/latest/download/pachinko-live-desktop.png" width="49%" alt="Packets falling through Pachinko into type-specific buckets">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.17.0/picker-map.png" width="49%" alt="Current view picker on the map">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.17.0/netgraph-inspected-traffic.png" width="49%" alt="Inspecting a station in Netgraph">
 </p>
 
 ## Built for everyday use
@@ -133,6 +126,6 @@ Worldwide CI verifies native AMD64 and ARM64 images, anonymous pulls and checkpo
 
 ## Documentation
 
-[Deployment, upgrades and rollback](docs/deployment.md) · [Architecture](docs/architecture.md) · [Data sources](docs/data-sources.md) · [Netgraph](docs/netgraph.md) · [Terminal](docs/terminal-view-plan-2026-10-17.md) · [Chronoscope](docs/chronoscope.md) · [Firehose](docs/firehose.md) · [Pachinko](docs/pachinko.md) · [Sound](docs/sound-and-animation.md) · [Roadmap](docs/roadmap.md)
+[Deployment, upgrades and rollback](docs/deployment.md) · [Architecture](docs/architecture.md) · [Data sources](docs/data-sources.md) · [Netgraph](docs/netgraph.md) · [Terminal](docs/terminal-view-plan-2026-10-17.md) · [Sound](docs/sound-and-animation.md) · [Roadmap](docs/roadmap.md)
 
 [MIT licensed](LICENSE). Derived from [CartoLite Canada](https://github.com/n30nex/CartoLite).

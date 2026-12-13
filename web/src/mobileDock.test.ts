@@ -11,7 +11,7 @@ it('moves the original controls without losing handlers and restores desktop ord
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   document.body.innerHTML = '<main><section class="controls"><nav><a href="/" aria-current="page">Map</a></nav><button id="reset-button">Reset</button><button id="display-shortcut">Display</button></section></main>';
   const controls = document.querySelector<HTMLElement>('.controls')!, navigation = document.querySelector('nav')!;
-  const original = [...controls.children], reset = document.getElementById('reset-button')!;
+  const original = [...controls.children].filter(item => item !== navigation), reset = document.getElementById('reset-button')!;
   const clicked = vi.fn(); reset.addEventListener('click', clicked);
   mountMobileDock(controls, navigation, 'Map');
   expect(navigation.parentElement?.id).toBe('view-panel');
@@ -24,6 +24,7 @@ it('moves the original controls without losing handlers and restores desktop ord
   document.getElementById('view-button')!.click(); reset.focus(); reset.click();
   expect(document.activeElement?.id).toBe('view-button'); expect(clicked).toHaveBeenCalledOnce();
   compact = false; media.dispatchEvent(new Event('change'));
+  expect(navigation.parentElement?.id).toBe('view-panel');
   expect([...controls.children].filter(element => element.className !== 'view-menu')).toEqual(original);
   reset.click(); expect(clicked).toHaveBeenCalledTimes(2);
 });
@@ -45,4 +46,28 @@ it('rehomes late graph controls and restores the route selector on desktop', asy
   compact = false; media.dispatchEvent(new Event('change'));
   expect(windowControl.parentElement).toBe(controls);
   expect(focus.parentElement?.tagName).toBe('MAIN');
+});
+it('cycles destinations by keyboard on desktop and restores the trigger on Escape', () => {
+  const media = Object.assign(new EventTarget(), { matches: false });
+  vi.stubGlobal('matchMedia', () => media);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  document.body.innerHTML = '<section class="controls"><nav><a href="/">Map</a><a href="/netgraph/">Graph</a><a href="/terminal/">Terminal</a></nav></section>';
+  const controls = document.querySelector<HTMLElement>('.controls')!;
+  const navigation = document.querySelector('nav')!;
+  mountMobileDock(controls, navigation, 'Terminal');
+  const button = document.getElementById('view-button')!;
+  const key = (key: string) => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+  expect(button.textContent?.trim()).toBe('Terminal');
+  button.focus();
+  key('ArrowDown');
+  expect(button.getAttribute('aria-expanded')).toBe('true');
+  expect(document.activeElement?.textContent).toBe('Map');
+  key('ArrowUp');
+  expect(document.activeElement?.textContent).toBe('Terminal');
+  key('Home');
+  key('ArrowDown');
+  expect(document.activeElement?.textContent).toBe('Graph');
+  key('Escape');
+  expect(document.activeElement).toBe(button);
+  expect(button.getAttribute('aria-expanded')).toBe('false');
 });

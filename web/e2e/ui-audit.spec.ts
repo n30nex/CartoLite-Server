@@ -4,7 +4,7 @@ import { graphFilters, graphFocus, graphRoutes, openDisplay, viewTool } from './
 import type { StateV2 } from '../src/types';
 
 
-for (const path of ['/', '/terminal/', '/netgraph/', '/chronoscope/', '/firehose/', '/pachinko/']) {
+for (const path of ['/', '/terminal/', '/netgraph/']) {
   test(`server time keeps traffic and inspection readable after device clock changes ${path}`, async ({ page }) => {
     const snapshot = await visualFixture(page);
     const now = Math.floor(Date.now() / 1000) * 1000;

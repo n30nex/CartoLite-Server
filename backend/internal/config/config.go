@@ -128,22 +128,17 @@ func presentation() (string, string, error) {
 }
 
 func extraPages() ([]string, error) {
-	selected := make(map[string]bool)
-	for _, item := range strings.Split(strings.TrimSpace(os.Getenv("EXTRA_PAGES")), ",") {
-		item = strings.TrimSpace(item)
-		switch item {
-		case "":
-			continue
-		case "terminal", "chronoscope", "firehose", "pachinko":
-			selected[item] = true
-		default:
-			return nil, fmt.Errorf("EXTRA_PAGES accepts only terminal, chronoscope, firehose and pachinko (comma-separated)")
-		}
-	}
 	var pages []string
-	for _, page := range []string{"terminal", "chronoscope", "firehose", "pachinko"} {
-		if selected[page] {
-			pages = append(pages, page)
+	for _, item := range strings.Split(strings.TrimSpace(os.Getenv("EXTRA_PAGES")), ",") {
+		switch strings.TrimSpace(item) {
+		case "", "chronoscope", "firehose", "pachinko":
+			// Old installs may still list the retired views. Ignore these
+			// names while continuing to reject typos and unknown pages.
+			continue
+		case "terminal":
+			pages = []string{"terminal"}
+		default:
+			return nil, fmt.Errorf("EXTRA_PAGES must be empty or terminal")
 		}
 	}
 	return pages, nil

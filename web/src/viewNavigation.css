@@ -1,56 +1,44 @@
-.dock-views .view-icon { width:18px; height:18px; flex:none; color:var(--focus-ring, #67ead2); }
-.dock-views .control-button { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
-.dock-views .nav-group { position:relative; }
-.dock-views .nav-group > summary { list-style:none; user-select:none; }
-.dock-views .nav-group > summary::-webkit-details-marker { display:none; }
-.nav-chevron { font-size:12px; opacity:.7; transition:transform 120ms; }
-.nav-group[open] .nav-chevron { transform:rotate(180deg); }
-.dock-views .nav-group[data-active="true"] > summary, .dock-views .nav-group[open] > summary { color:var(--ink-strong); background:var(--selected, #153a3d); border-radius:9px; }
-.dock-views .nav-popover { position:absolute; bottom:calc(100% + 10px); left:0; z-index:30; display:grid; width:248px; max-height:min(400px,calc(var(--available-height,100dvh) - 96px)); overflow:auto; padding:6px; border-radius:12px; }
-.dock-views details:not([open]) > .nav-popover { display:none; }
-.dock-views .nav-popover .control-button { width:100%; min-height:44px; justify-content:flex-start; border:0; border-radius:8px; text-align:left; white-space:normal; }
-.dock-views :is(a,summary):focus-visible { outline:2px solid var(--focus-ring, #67ead2); outline-offset:-2px; }
-html[data-mobile-dock="true"] #view-panel .dock-views { display:grid; grid-template-columns:1fr; gap:3px; }
-html[data-mobile-dock="true"] #view-panel .nav-group > summary { min-height:44px; width:100%; justify-content:flex-start; }
-html[data-mobile-dock="true"] #view-panel .nav-popover { position:static; width:auto; max-height:none; margin:3px 0 5px 12px; padding:0 0 0 8px; border:0; border-left:2px solid var(--panel-border); border-radius:0; box-shadow:none; }
-@media (prefers-reduced-motion:reduce) { :root:not([data-motion="full"]) .nav-chevron { transition:none; } }
-
-@media(min-width:901px) and (pointer:fine) {
- html:root[data-cinematic] .controls .dock-views > a.control-button,
- html:root[data-cinematic] .controls .dock-views > .nav-group > summary.control-button { padding-inline:6px; }
- .dock-views > a .view-icon,.dock-views > .nav-group > summary .view-icon { width:16px; height:16px; }
-}
-
-/* Keep the dock compact and put descriptive text inside the menus only. */
-.view-hint { display:none; }
+/* One current-view control and one list on every screen. */
 #view-button .view-icon { width:17px; height:17px; color:var(--focus-ring); flex:none; }
-#view-panel .view-context { margin-inline-start:auto; font:600 12px var(--font-data); color:var(--focus-ring); }
-#view-panel .nav-group > summary .nav-chevron { margin-inline-start:auto; }
-html:root .dock-views :is(.view-link[aria-current="page"],.nav-group[data-active="true"] > summary) {
+#view-button .view-chevron {
+  width:6px; height:6px; border:solid currentColor; border-width:1.5px 1.5px 0 0;
+  rotate:-45deg; margin:3px 3px 0 5px;
+}
+#view-button[aria-expanded="true"] .view-chevron { rotate:135deg; margin-block:0 3px; }
+html:root[data-mobile-dock="true"] .view-chevron { display:none; }
+html:root[data-cinematic] #view-button {
   color:var(--ink-strong); background:var(--selected); box-shadow:inset 0 -2px var(--focus-ring);
 }
-html:root :is(.nav-popover,#view-panel) .dock-views a.view-link,
-html:root .dock-views .nav-popover a.view-link {
-  display:grid; grid-template-columns:24px minmax(0,1fr); gap:2px 9px;
-  justify-items:start; align-items:center; padding:8px 11px;
-  min-height:52px; white-space:normal; text-align:start;
+html:root[data-cinematic] #view-button[aria-expanded="true"] { box-shadow:inset 0 0 0 1px var(--focus-ring); }
+html:root[data-mobile-dock="false"] #view-panel { width:min(276px,100%); }
+#view-panel { z-index:2; scroll-padding-block:56px 10px; }
+#view-panel header { font-size:13px; }
+html:root #view-panel .dock-views a.view-link {
+  display:grid; grid-template-columns:24px minmax(0,1fr) 16px; gap:2px 9px;
+  justify-items:start; align-items:center; padding:8px 11px; border:0;
+  min-height:54px; white-space:normal; text-align:start; text-decoration:none;
+  color:var(--ink); border-radius:9px;
 }
-:is(#view-panel,.nav-popover) .view-link .view-icon { grid-row:1 / 3; width:20px; height:20px; }
-:is(#view-panel,.nav-popover) .view-link .view-hint { display:block; grid-column:2; color:var(--muted); font-size:12px; line-height:1.3; font-weight:400; }
-.view-hint::before { content:attr(data-hint); }
-html:root :is(#view-panel,.nav-popover) .view-link[aria-current="page"] { box-shadow:inset 3px 0 var(--focus-ring); }
-html:root :is(.dock-views,#view-panel) :is(summary,a,button):focus-visible {
+#view-panel .view-link .view-icon { grid-area:1 / 1 / 3 / 2; width:20px; height:20px; color:var(--focus-ring); }
+#view-panel .view-link .view-hint { display:block; grid-column:2; color:var(--muted); font-size:12px; line-height:1.3; font-weight:400; }
+#view-panel .view-hint::before { content:attr(title); }
+html:root #view-panel .dock-views a.view-link[aria-current="page"] {
+  color:var(--ink-strong); background:var(--selected); box-shadow:inset 3px 0 var(--focus-ring);
+}
+#view-panel .view-link[aria-current="page"]::after {
+  content:""; grid-area:1 / 3 / 3 / 4; width:5px; height:10px; transform:rotate(45deg);
+  border:solid var(--focus-ring); border-width:0 2px 2px 0;
+}
+html:root #view-button:focus-visible,html:root #view-panel :is(a,button):focus-visible {
   outline:2px solid var(--focus-ring); outline-offset:-3px;
 }
 @media (hover:hover) {
-  html:root .dock-views :is(a,summary):hover, #view-panel header button:hover { background:var(--panel-raised); color:var(--ink-strong); }
+  html:root #view-panel .dock-views a.view-link:hover,#view-panel header button:hover { background:var(--panel-raised); color:var(--ink-strong); }
 }
 @media (max-height:440px) {
-  :is(#view-panel,.nav-popover) .view-link .view-hint { display:none; }
+  #view-panel .view-link .view-hint { display:none; }
   html:root #view-panel .dock-views a.view-link { min-height:44px; }
 }
-:root[data-motion="full"] :is(#view-panel:not([hidden]),.nav-group[open] > .nav-popover) {
-  animation:carto-menu-in 150ms cubic-bezier(.2,.75,.24,1);
-}
-:root[data-motion="full"] .dock-views :is(a,summary) { transition:background-color 120ms,color 120ms; }
+:root[data-motion="full"] #view-panel:not([hidden]) { animation:carto-menu-in 150ms cubic-bezier(.2,.75,.24,1); }
+:root[data-motion="full"] #view-button .view-chevron { transition:rotate 140ms; }
 @keyframes carto-menu-in { from { opacity:0; translate:0 5px; } to { opacity:1; translate:0 0; } }

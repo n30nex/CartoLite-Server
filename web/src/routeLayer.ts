@@ -58,7 +58,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     if (!this.#map?.getTerrain() || !this.#visible) return;
     // A completed drag must use the final viewport, including DEM tiles
     // delivered while another mesh was being prepared.
-    // jumpTo can fire paired start/end events on every flight frame.
+    // jumpTo can fire paired start/end events on consecutive camera frames.
     // Honour the same upload budget and request a final decorated frame.
     this.#scheduleResample();
     this.#map.triggerRepaint();

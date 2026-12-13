@@ -186,16 +186,13 @@ describe('netgraph layout', () => {
   });
 });
 
-it('includes isolated radios for Chronoscope without creating connections', () => {
+it('keeps unconnected nodes out of both initial and incremental layouts', () => {
   const nodes = [node('a'), node('b'), node('alone')];
   const routes = [route('ab', 'a', 'b')];
-  const normal = buildNetgraphLayout(nodes, routes);
-  const time = buildNetgraphLayout(nodes, routes, new Map(), true);
-  expect(normal.positions.has('alone')).toBe(false);
-  expect(time.positions.has('alone')).toBe(true);
-  expect(time.connectedNodeIDs).toEqual(new Set(['a', 'b']));
-  const after = extendNetgraphLayout(time, [...nodes, node('new')], routes, new Map(), true);
-  expect(after.positions.get('alone')).toEqual(time.positions.get('alone'));
-  expect(after.positions.has('new')).toBe(true);
-  expect(after.connectedNodeIDs).toEqual(time.connectedNodeIDs);
+  const layout = buildNetgraphLayout(nodes, routes);
+  const next = extendNetgraphLayout(layout, [...nodes, node('new')], routes);
+  for (const graph of [layout, next]) {
+    expect(graph.connectedNodeIDs).toEqual(new Set(['a', 'b']));
+    expect([...graph.positions.keys()].sort()).toEqual(['a', 'b']);
+  }
 });

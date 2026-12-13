@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.17.0 · Three views
+
+- Open the current view in the dock to switch between Map, Netgraph and Terminal. The picker works with touch, arrow keys, Home, End and Escape. A selected public station travels with the link when available.
+- Ordinary 3D terrain, Topo, Buildings, Netgraph 3D, scopes, sound and Follow remain available. Switching views keeps supported preferences.
+- Chronoscope, Firehose and Pachinko have been retired. Old bookmarks return to Map. The removed renderers, artwork and Three.js dependency are no longer bundled.
+- Map and Netgraph remain enabled by default. Set EXTRA_PAGES=terminal to offer Terminal. Existing lists containing the former optional page names still start. Remove the retired entries when convenient.
+
+The public traffic API, route interpretation and checkpoint format stay unchanged. See the [roadmap](docs/roadmap.md) and [deployment guide](docs/deployment.md).
+
 ## 0.7.3 - Compact phone controls
 
 - Use one labelled phone dock with a view picker, Find, Layers/Display, Follow, 3D and Sound. Keep reset, view tools and graph zoom reachable in their menus.
