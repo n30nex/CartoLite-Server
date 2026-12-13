@@ -37,6 +37,11 @@ test('@terrain keeps close 3D inspection responsive with 7000 retained routes', 
   expect(Number(await map.getAttribute('data-route-terrain-samples')), 'distant routes must not request terrain projection').toBeLessThan(100);
   expect(Number(await map.getAttribute('data-route-mesh-upload-ms')), 'close terrain mesh work must stay within 100 ms').toBeLessThan(100);
   expect(Number(await map.getAttribute('data-route-mesh-duration-ms')), 'the sparse close-view mesh must arrive within one second').toBeLessThan(1000);
+  await expect(map).toHaveAttribute('data-route-terrain-candidates', '1');
+  await info.attach('close-mesh-timing', { body: JSON.stringify(await map.evaluate(el => ({
+    ms: Number(el.dataset.routeMeshDurationMs), workMs: Number(el.dataset.routeMeshUploadMs),
+    samples: Number(el.dataset.routeTerrainSamples), candidates: Number(el.dataset.routeTerrainCandidates),
+  }))), contentType: 'application/json' });
   await expect(map).toHaveAttribute('data-eligible-routes', '7000');
   await expect(page.locator('#map-notice')).toBeHidden();
   await page.keyboard.press('Escape');
@@ -98,6 +103,7 @@ test('@terrain keeps controls responsive while preparing a dense 7000-route terr
   expect(Number(await map.getAttribute('data-route-mesh-max-slice-ms')), 'each terrain work slice stays within 100 ms').toBeLessThan(100);
   expect(Number(await map.getAttribute('data-route-mesh-max-upload-bytes')), 'terrain transfers stay within one 1024-segment buffer').toBeLessThanOrEqual(13 * 6 * 1024 * 4);
   expect(Number(await map.getAttribute('data-route-mesh-max-allocation-bytes')), 'terrain buffer allocations remain bounded').toBeLessThanOrEqual(13 * 6 * 1024 * 4 * 8);
+  expect(Number(await map.getAttribute('data-route-terrain-candidates'))).toBeGreaterThan(100);
   await expect(map).toHaveAttribute('data-eligible-routes', '7000');
   await expect(page.locator('#map-notice')).toBeHidden();
   await page.screenshot({ path: info.outputPath('terrain-scale-dense.png') });

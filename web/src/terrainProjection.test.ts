@@ -24,6 +24,13 @@ describe('terrain-aware packet geometry', () => {
     expect(path[0]).toMatchObject({ x: 0, y: 51 });
     expect(path.at(-1)!.y).toBeCloseTo(51);
   });
+  it('never projects discarded midpoints below the subdivision limit', () => {
+    const calls = vi.fn((t: number) => ({ x: t * 100_000, y: 0, position: t }));
+    const path = adaptiveSurfacePath(calls);
+    expect(path).toHaveLength(65);
+    expect(calls).toHaveBeenCalledTimes(65);
+    expect(path.every(point => point.position === point.progress)).toBe(true);
+  });
   it('keeps packet timing independent of adaptive spacing and caps pathological relief', () => {
     const uneven = [{ x: 0, y: 0, progress: 0 }, { x: 10, y: 0, progress: 0.1 }, { x: 100, y: 0, progress: 1 }];
     expect(surfacePathPoint(uneven, 0.5).x).toBeCloseTo(50);

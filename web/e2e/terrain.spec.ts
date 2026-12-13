@@ -41,6 +41,7 @@ test('3D enables Topo and projects live and reduced-motion traffic over syntheti
   await expect(map).toHaveAttribute('data-render-state', 'idle', { timeout: 15_000 });
   await emitPacket(page);
   await expect(packets).toHaveAttribute('data-projection-mode', 'terrain');
+  await expect(packets).toHaveAttribute('data-effects-renderer', 'canvas2d');
   await expect.poll(async () => Number(await packets.getAttribute('data-projection-samples'))).toBeGreaterThanOrEqual(5);
   expect(Number(await packets.getAttribute('data-projection-samples'))).toBeLessThanOrEqual(65);
   await expect.poll(() => packets.getAttribute('data-test-ground-rings').then(Number)).toBeGreaterThan(0);

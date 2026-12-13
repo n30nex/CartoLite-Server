@@ -1,3 +1,4 @@
+import { t } from './language';
 import { browserStorage } from './browserStorage';
 
 const key = 'cartolite:favourites:v1';
@@ -30,19 +31,19 @@ export function favouriteButton(doc: Document, id: string): HTMLButtonElement {
   const button = doc.createElement('button');
   button.type = 'button';
   button.className = 'node-star';
-  button.setAttribute('aria-label', 'Favourite on this device');
+  button.setAttribute('aria-label', t('Favourite on this device'));
   const sync = (): void => {
     const active = favourites().has(id);
     button.setAttribute('aria-pressed', String(active));
     button.textContent = active ? '★' : '☆';
-    button.title = active ? 'Remove from favourites' : 'Add to favourites';
+    button.title = t(active ? 'Remove from favourites' : 'Add to favourites');
   };
   sync();
   button.addEventListener('click', () => {
     if (toggleFavourite(id) === 'limit') {
       const warning = doc.createElement('span');
       warning.setAttribute('role', 'status');
-      warning.textContent = '64 favourites saved. Remove one to add another.';
+      warning.textContent = t('64 favourites saved. Remove one to add another.');
       const header = button.closest('header');
       if (header && !header.nextElementSibling?.matches('[role=status]')) header.after(warning);
     } else sync();

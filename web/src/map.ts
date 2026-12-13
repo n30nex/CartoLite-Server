@@ -188,6 +188,9 @@ export class LiveMap {
   #routesByID = new Map<string, RouteV2>();
   #routeIDsByNode = new Map<string, Set<string>>();
   #nodeFeatureIDs = new Set<string>();
+  // Track what the worker has drawn. A new advert can cross an age bucket
+  // even if the old and new timestamps now appear close together.
+  #markerRanks = new Map<string, number>();
   #clusterFeatureIDs = new Set<string>();
   #clustersHydrated = false;
   #heatFeatureIDs = new Set<string>();
@@ -389,11 +392,27 @@ export class LiveMap {
     const heatNodeIDs = new Set<string>();
     const routeFeatureIDs = new Set(changes?.routeGeometry ?? []);
     if (changes?.nodes?.length) {
+      const now = trafficNow();
+      const repaint: string[] = [];
       for (const node of changes.nodes) {
+        const previous = this.#nodesByID.get(node.id);
+        const moved = !previous || previous.lng !== node.lng || previous.lat !== node.lat;
+        const identityChanged = !previous || previous.label !== node.label || previous.role !== node.role || previous.observer !== node.observer;
         this.#nodesByID.set(node.id, node);
-        heatNodeIDs.add(node.id);
+        if (moved) heatNodeIDs.add(node.id);
+        if (moved || identityChanged || this.#markerRanks.get(node.id) !== nodeLabelPriority(node, now)) {
+          repaint.push(node.id);
+        }
       }
-      this.#updateNodeFeatures(changes.nodes.map((node) => node.id));
+      if (repaint.length) {
+        this.#updateNodeFeatures(repaint, now);
+      }
+      // Inspectors and tooltips use the live model even when all symbols
+      // are unchanged. Do not resend heat, clusters or selection filters.
+      if (!repaint.length && !changes.routes?.length && !routeFeatureIDs.size) {
+        if (this.#selectedNodeID && changes.nodes.some(node => node.id === this.#selectedNodeID)) this.#renderNodeInspector();
+        return;
+      }
     }
     if (changes?.routes?.length) {
       const routeIDs: string[] = [];
@@ -436,6 +455,7 @@ export class LiveMap {
     this.#nodesByID = new Map(state.nodes.map((node) => [node.id, node]));
     this.#routesByID = new Map(state.routes.map((route) => [route.id, route]));
     this.#rebuildRouteIndex();
+    this.#recordMarkerRanks(state.nodes, now);
     const nodes = this.#scopeNodeCollection(state.nodes, now);
     (this.map.getSource(NODE_SOURCE_ID) as GeoJSONSource).setData(nodes);
     this.#nodeFeatureIDs = new Set(nodes.features.map((feature) => String(feature.id)));
@@ -465,11 +485,16 @@ export class LiveMap {
     this.markRendering(firstSnapshot && !this.#clustersVisible ? [NODE_SOURCE_ID] : undefined);
   }
 
-  #updateNodeFeatures(ids: readonly string[]): boolean {
-    const now = trafficNow();
+  #recordMarkerRanks(nodes: Iterable<NodeV2>, now: number): void {
+    this.#markerRanks.clear();
+    for (const node of nodes) this.#markerRanks.set(node.id, nodeLabelPriority(node, now));
+  }
+
+  #updateNodeFeatures(ids: readonly string[], now: number): boolean {
     const features = new Map<string, Feature<Point> | undefined>();
     for (const id of new Set(ids)) {
       const node = this.#nodesByID.get(id);
+      if (node) this.#markerRanks.set(id, nodeLabelPriority(node, now));
       features.set(id, node && validEndpoint(node) ? this.#scopeNodeFeature(node, now) : undefined);
     }
     const nodesChanged = this.#applyFeatureDiff(NODE_SOURCE_ID, this.#nodeFeatureIDs, features);
@@ -884,7 +909,9 @@ export class LiveMap {
     this.#configureScopeClustering();
     this.container.dataset.scopeRenderState = 'updating';
     const epoch = ++this.#scopeEpoch;
-    const nodes = this.#scopeNodeCollection([...this.#nodesByID.values()], trafficNow());
+    const now = trafficNow();
+    this.#recordMarkerRanks(this.#nodesByID.values(), now);
+    const nodes = this.#scopeNodeCollection([...this.#nodesByID.values()], now);
     this.#nodeFeatureIDs = new Set(nodes.features.map(feature => String(feature.id)));
     this.#clustersHydrated = true;
     this.#clusterFeatureIDs = new Set(this.#nodeFeatureIDs);
@@ -1268,6 +1295,13 @@ export class LiveMap {
   #refreshRouteClock(): void {
     if (document.hidden || !this.#layersReady) return;
     const now = trafficNow();
+    const aged: string[] = [];
+    for (const node of this.#nodesByID.values()) {
+      if (this.#markerRanks.get(node.id) !== nodeLabelPriority(node, now)) aged.push(node.id);
+    }
+    if (aged.length) {
+      this.#updateNodeFeatures(aged, now);
+    }
     this.#refreshRouteAgeBands(now);
     this.#applyRouteTimeState(now, true);
     if (this.#selectedNodeID) {
@@ -1831,7 +1865,7 @@ export class LiveMap {
     if (!feature) return;
     const properties = feature.properties ?? {};
     const role = String(properties.role ?? 'unknown').replace('_', ' ');
-    const seen = Number(properties.lastSeen);
+    const seen = this.#nodesByID.get(String(properties.id ?? feature.id))?.lastSeen ?? Number(properties.lastSeen);
     this.#presentTooltip(
       event,
       String(properties.label ?? 'MeshCore node'),
@@ -1970,6 +2004,10 @@ export class LiveMap {
     return Boolean(route
       && (route.fromId === this.#selectedNodeID || route.toId === this.#selectedNodeID)
       && isRecentNeighborRoute(route, trafficNow(), this.#effectiveRouteAgeMS()));
+  }
+
+  refreshInspectorLanguage(): void {
+    if (this.#selectedNodeID) this.#renderNodeInspector(true);
   }
 
   #renderNodeInspector(force = false): void {

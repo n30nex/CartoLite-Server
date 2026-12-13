@@ -1,3 +1,4 @@
+import { LANGUAGE_EVENT, refreshLanguage, t } from './language';
 import { favourites } from './favourites';
 import { trafficNow } from './clock';
 import type { NodeV2 } from './types';
@@ -36,7 +37,7 @@ export function wireNodeSearch(options: {
   role.setAttribute('aria-label', 'Node type');
   role.add(new Option('All types', ''));
   for (const kind of ['repeater', 'companion', 'room_server', 'sensor', 'unknown'] as const) {
-    role.add(new Option(roleLabel(kind), kind));
+    role.add(new Option(kind.replace('_', ' '), kind));
   }
   const scope = document.createElement('select');
   scope.setAttribute('aria-label', 'Find within');
@@ -52,7 +53,7 @@ export function wireNodeSearch(options: {
   if (options.viewport) hint.before(filters);
   const render = (): void => {
     const activeFilters = Boolean(role.value || scope.value);
-    const caption = ['Filter nodes', scope.value && scope.selectedOptions[0]?.text, role.value && role.selectedOptions[0]?.text].filter(Boolean).join(' · ');
+    const caption = [t('Filter nodes'), scope.value && scope.selectedOptions[0]?.text, role.value && role.selectedOptions[0]?.text].filter(Boolean).join(' · ');
     if (summary.textContent !== caption) summary.textContent = caption;
     const saved = scope.value === 'star' ? favourites() : undefined;
     const visible = scope.value === 'view' ? options.viewport?.() : undefined;
@@ -85,9 +86,9 @@ export function wireNodeSearch(options: {
     results.replaceChildren();
     if (hasQuery && matches.length === 0) {
       const empty = document.createElement('p');
-      empty.textContent = waiting ? 'Loading nodes…'
+      empty.textContent = t(waiting ? 'Loading nodes…'
         : saved?.size === 0 ? 'Open a node and tap ☆ to save it here.'
-        : activeFilters ? 'No matching nodes. Try clearing a filter.' : 'No matching public labels. Try a shorter name.';
+        : activeFilters ? 'No matching nodes. Try clearing a filter.' : 'No matching public labels. Try a shorter name.');
       results.append(empty);
     }
     for (const [index, { node }] of matches.entries()) {
@@ -134,6 +135,8 @@ export function wireNodeSearch(options: {
     options.metrics.dataset.nodeSearchApplyMs = (performance.now() - started).toFixed(1);
   };
 
+  refreshLanguage();
+  window.addEventListener(LANGUAGE_EVENT, render);
   filters.addEventListener('change', render);
   reset.addEventListener('click', () => {
     role.value = ''; scope.value = ''; filters.open = false;

@@ -1,3 +1,4 @@
+import { isFrench, LANGUAGE_EVENT, refreshLanguage, setCopy, t } from './language';
 import { required } from './dom';
 import { closeHelpBackdrop } from './viewHelp';
 import { requestScreenAwake, releaseScreenAwake } from './screenAwake';
@@ -231,8 +232,8 @@ async function start(): Promise<void> {
       soundToggle.disabled = true;
       soundScene.disabled = true;
       soundButton.title = 'Route sounds are unavailable in this browser';
-      soundState.textContent = 'Unavailable';
-      soundPanelState.textContent = 'Unavailable';
+      soundState.textContent = t('Unavailable');
+      soundPanelState.textContent = t('Unavailable');
     }
     wireLayerToggle(routesButton, uiPreferences.routes, 'routes', (visible) => {
       liveMap.setRoutesVisible(visible);
@@ -460,27 +461,27 @@ async function start(): Promise<void> {
         followScope = { kind: 'area', bounds: bounds.getEast()-bounds.getWest()>=360 ? [-180,bounds.getSouth(),180,bounds.getNorth()] : [wrap(bounds.getWest()),bounds.getSouth(),wrap(bounds.getEast()),bounds.getNorth()] };
       } else if (scopeSelect.value === 'node') {
         const id = liveMap.getSelectedNodeID();
-        if (!id) { scopeSelect.value = 'everywhere'; followDetail.textContent = 'Select a node to follow its activity'; followScope = { kind: 'everywhere' }; }
+        if (!id) { scopeSelect.value = 'everywhere'; followDetail.textContent = t('Select a node to follow its activity'); followScope = { kind: 'everywhere' }; }
         else followScope = { kind: 'node', id };
       } else followScope = { kind: 'everywhere' };
-      followQueue.clear(); held = false; followPause.textContent = 'Hold'; clearFollowActivity();
+      followQueue.clear(); held = false; setCopy(followPause, 'Hold'); clearFollowActivity();
     });
     actions.querySelector('#follow-next')!.addEventListener('click', () => {
       if (!liveFollow) return;
-      held = false; followQueue.next(); followPause.textContent = 'Hold'; liveMap.beginFollow(); tickFollow();
+      held = false; followQueue.next(); setCopy(followPause, 'Hold'); liveMap.beginFollow(); tickFollow();
     });
     inspectFollow.addEventListener('click', () => {
       const endpoint = currentFollowPacket && followEndpoints(currentFollowPacket)[0];
       if (!endpoint) return;
-      held = true; followQueue.setHeld(true, performance.now()); followPause.textContent = 'Continue'; appElement.dataset.followInspect = 'true'; liveMap.selectNodeByID(endpoint.id, false);
+      held = true; followQueue.setHeld(true, performance.now()); setCopy(followPause, 'Continue'); appElement.dataset.followInspect = 'true'; liveMap.selectNodeByID(endpoint.id, false);
     });
     const followQueue = new FollowQueue();
     mapElement.dataset.followDwellMs = String(LIVE_FOLLOW_MIN_INTERVAL_MS);
 
     const clearFollowActivity = (): void => {
       currentFollowPacket = undefined; inspectFollow.disabled = true;
-      followTitle.textContent = 'Waiting for activity';
-      followDetail.textContent = 'Nearby activity is shown first';
+      followTitle.textContent = t('Waiting for activity');
+      followDetail.textContent = t('Nearby activity is shown first');
       delete followCard.dataset.packetAt;
       delete followCard.dataset.packetKind;
       liveMap.showFollowPacket();
@@ -488,7 +489,7 @@ async function start(): Promise<void> {
 
     const tickFollow = (): void => {
       if (!liveFollow || document.hidden) return;
-      if (held) { followCard.dataset.state = 'held'; followState.textContent = 'Held · continue when ready'; return; }
+      if (held) { followCard.dataset.state = 'held'; followState.textContent = t('Held · continue when ready'); return; }
       followCard.dataset.state = 'following';
       const now = performance.now();
       const packet = followQueue.take(now);
@@ -506,7 +507,7 @@ async function start(): Promise<void> {
       if (remaining === 0 && followCard.dataset.packetAt) clearFollowActivity();
       followCountdown.value = remaining > 0 ? `${remaining}s` : '';
       followProgress.value = remaining;
-      followState.textContent = remaining > 0 ? 'Next activity in' : 'Waiting for new activity';
+      followState.textContent = t(remaining > 0 ? 'Next activity in' : 'Waiting for new activity');
     };
 
     const queueLiveFollow = (packet: PacketView): void => {
@@ -528,19 +529,19 @@ async function start(): Promise<void> {
       appElement.classList.toggle('director-enabled', enabled);
       followButton.title = enabled ? 'Stop following live packets' : 'Follow live packets';
       followCard.hidden = !enabled && !paused;
-      followPause.textContent = paused ? 'Resume' : 'Hold';
+      setCopy(followPause, paused ? 'Resume' : 'Hold');
       followCard.dataset.state = enabled ? 'following' : paused ? 'paused' : 'off';
       followCountdown.value = '';
       followProgress.value = 0;
       if (enabled) {
         liveMap.beginFollow();
         clearFollowActivity();
-        followState.textContent = 'Waiting for a live packet';
+        followState.textContent = t('Waiting for a live packet');
         followTimer = window.setInterval(tickFollow, 250);
       } else {
         liveMap.showFollowPacket();
         if (wasEnabled && !paused) liveMap.map.stop();
-        followState.textContent = 'Paused · explore the map freely';
+        followState.textContent = t('Paused · explore the map freely');
       }
     };
     setLiveFollow(false);
@@ -550,7 +551,7 @@ async function start(): Promise<void> {
     followPause.addEventListener('click', () => {
       if (followPaused) { setLiveFollow(true); return; }
       held = !held; delete appElement.dataset.followInspect; followQueue.setHeld(held, performance.now());
-      followPause.textContent = held ? 'Continue' : 'Hold';
+      setCopy(followPause, held ? 'Continue' : 'Hold');
       if (held) liveMap.map.stop();
       tickFollow();
     });
@@ -566,15 +567,29 @@ async function start(): Promise<void> {
     const updateStatus = (): void => {
       const display = activityLabel(liveStore.snapshot, streamConnected);
       if (statusElement.dataset.state !== display.state) statusElement.dataset.state = display.state;
-      if (statusText.textContent !== display.text) statusText.textContent = display.text;
+      if (statusText.textContent !== t(display.text)) statusText.textContent = t(display.text);
       const { nodes, routes } = liveStore.snapshot;
-      const title = `${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'} · ${routes.length} ${routes.length === 1 ? 'route' : 'routes'}`;
+      const title = isFrench() ? `${nodes.length} nœud${nodes.length === 1 ? '' : 's'} · ${routes.length} trajet${routes.length === 1 ? '' : 's'}` : `${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'} · ${routes.length} ${routes.length === 1 ? 'route' : 'routes'}`;
       if (statusElement.title !== title) {
         statusElement.title = title;
         statusCounts.textContent = title;
       }
     };
 
+    window.addEventListener(LANGUAGE_EVENT, () => {
+      updateLayerChrome();
+      updateStatus();
+      liveMap.refreshInspectorLanguage();
+      if (currentFollowPacket) {
+        const copy = followSummary(currentFollowPacket);
+        followTitle.textContent = copy.title;
+        followDetail.textContent = copy.detail;
+      } else {
+        followTitle.textContent = t('Waiting for activity');
+        followDetail.textContent = t('Nearby activity is shown first');
+      }
+    });
+    refreshLanguage();
     liveStore.subscribe((state, changes) => {
       if (changes) liveMap.render(state, changes);
       if (changes?.reset || changes?.nodes?.length) refreshSearch();
@@ -717,7 +732,7 @@ async function start(): Promise<void> {
     mapView?.destroy();
     cancelInitialState();
     statusElement.dataset.state = 'offline';
-    statusText.textContent = 'Unavailable';
+    statusText.textContent = t('Unavailable');
     console.warn('CartoLite could not start:', error);
     fatal.hidden = false;
   }
@@ -817,12 +832,15 @@ function persistUiPreference(update: Partial<UiPreferences>): void {
 function updateLayerChrome(): void {
   const enabled = layersPanel.querySelectorAll('.layer-toggles button[aria-pressed="true"]').length;
   const layerSummary = required<HTMLElement>('layer-summary');
-  const summaryText = `${enabled} layers on · ${uiPreferences.routes ? 'Routes on' : 'Routes hidden'} · ${uiPreferences.livePackets ? 'Live packets on' : 'Live packets off'}`;
+  const summaryText = isFrench()
+    ? `${enabled} couche${enabled === 1 ? '' : 's'} · ${uiPreferences.routes ? 'Trajets visibles' : 'Trajets masqués'} · ${uiPreferences.livePackets ? 'Paquets en direct' : 'Paquets masqués'}`
+    : `${enabled} layers on · ${uiPreferences.routes ? 'Routes on' : 'Routes hidden'} · ${uiPreferences.livePackets ? 'Live packets on' : 'Live packets off'}`;
   if (layerSummary.textContent !== summaryText) layerSummary.textContent = summaryText;
   layersSummary.title = summaryText;
   const preset = displayPreferences().preset;
-  required<HTMLElement>('appearance-summary').textContent = `${document.documentElement.hasAttribute('data-terminal') ? 'Terminal' : { dark: 'Night', light: 'Daylight', streets: 'Streets' }[uiPreferences.basemap]} · ${preset[0]!.toUpperCase()}${preset.slice(1)}`;
-  required<HTMLElement>('terrain-summary').textContent = `${uiPreferences.terrain3D ? '3D' : '2D'}${uiPreferences.buildings ? ' · Buildings' : ''}`;
+  const style = document.documentElement.hasAttribute('data-terminal') ? 'Terminal' : { dark: 'Night', light: 'Daylight', streets: 'Streets' }[uiPreferences.basemap];
+  required<HTMLElement>('appearance-summary').textContent = `${t(style)} · ${t(preset[0]!.toUpperCase() + preset.slice(1))}`;
+  required<HTMLElement>('terrain-summary').textContent = `${uiPreferences.terrain3D ? '3D' : '2D'}${uiPreferences.buildings ? ' · ' + t('Buildings') : ''}`;
   const zoom = Number(mapElement.dataset.cameraZoom ?? 0);
   const buildingText = !uiPreferences.buildings
     ? 'Buildings appear at neighborhood zoom.'
@@ -830,7 +848,7 @@ function updateLayerChrome(): void {
       : uiPreferences.terrain3D && activeViewClass === 'desktop'
         ? 'Mapped building heights are shown where available.' : 'Building footprints are enabled.';
   const buildingStatus = required<HTMLElement>('building-status');
-  if (buildingStatus.textContent !== buildingText) buildingStatus.textContent = buildingText;
+  if (buildingStatus.textContent !== t(buildingText)) buildingStatus.textContent = t(buildingText);
   terrainRelief.disabled = !uiPreferences.hillshade;
   cameraPitch.disabled = !uiPreferences.terrain3D;
   terrainHeight.disabled = !uiPreferences.terrain3D;

@@ -186,7 +186,10 @@ export function mapEffects(map: LibreMap) {
   map.on('render',measure);map.on('moveend',retry);
   const layer: CustomLayerInterface={id:'live-packet-effects',type:'custom',renderingMode:'2d',onAdd(_map,gl){activeGL=gl as WebGL2RenderingContext;batch.initialize(activeGL);},render(){batch.draw();},onRemove(){batch.dispose();}};
   const wanted=()=>!document.documentElement.hasAttribute('data-terminal')&&displayPreferences().quality!=='economy'&&!budgetFallback
-    && !(displayPreferences().quality==='auto'&&Math.max(Number(map.getContainer().dataset.eligibleRoutes)||0,Number(map.getContainer().dataset.renderedRouteSegments)||0)>2000);
+    // In automatic mode use the independent packet canvas over relief. An
+    // animated custom layer would rasterize terrain and buildings per frame.
+    && !(displayPreferences().quality==='auto' && (map.getTerrain?.()
+      || Math.max(Number(map.getContainer().dataset.eligibleRoutes)||0, Number(map.getContainer().dataset.renderedRouteSegments)||0)>2000));
   const attach=()=>{
     if(!wanted()){batch.setEnabled(false);if(map.getLayer?.(layer.id))map.removeLayer(layer.id);}
     else if(map.isStyleLoaded?.() && !map.getLayer(layer.id))map.addLayer(layer);
@@ -203,7 +206,7 @@ export function mapEffects(map: LibreMap) {
     const enabled=wanted();batch.setEnabled(enabled);
     // Even an empty custom layer resets MapLibre's graphics state. Remove it
     // while the independent Canvas fallback owns packet presentation.
-    if(enabled)attach();else if(map.getLayer?.(layer.id))map.removeLayer(layer.id);
+    if(enabled || map.getLayer?.(layer.id)) attach();
   },flush:()=>{
     const ink=batch.ready&&batch.hasInk;
     // A stationary faded trail does not require rerasterizing the whole basemap.

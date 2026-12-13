@@ -99,14 +99,18 @@ export class TerrainProjector {
 }
 
 /** Four seed intervals catch relief away from the midpoint; subdivision is capped at 65 vertices. */
-export function adaptiveSurfacePath(project: (progress: number) => SurfacePoint, maxDepth = 4, seeds: 2 | 4 = 4): SurfacePoint[] {
+export function adaptiveSurfacePath<T extends SurfacePoint>(project: (progress: number) => T, maxDepth = 4, seeds: 2 | 4 = 4): Array<T & {progress: number}> {
   const depthLimit = Number.isFinite(maxDepth) ? Math.max(0, Math.min(4, Math.floor(maxDepth))) : 4;
-  const sample = (t: number): SurfacePoint => ({ ...project(t), progress: t });
-  const points: SurfacePoint[] = [];
-  const split = (a: SurfacePoint, b: SurfacePoint, depth: number): void => {
-    const m = sample((a.progress! + b.progress!) / 2);
+  type Vertex = T & { progress: number };
+  const sample = (t: number): Vertex => ({ ...project(t), progress: t });
+  const points: Vertex[] = [];
+  const split = (a: Vertex, b: Vertex, depth: number): void => {
+    // A terminal interval cannot be subdivided. Avoid projecting a midpoint
+    // which will never be emitted or used to position a packet.
+    if (depth >= depthLimit) { points.push(b); return; }
+    const m = sample((a.progress + b.progress) / 2);
     const error = Math.hypot(m.x - (a.x + b.x) / 2, m.y - (a.y + b.y) / 2);
-    if (depth < depthLimit && Number.isFinite(error) && (error > 1.5 || Math.hypot(b.x - a.x, b.y - a.y) > 160)) {
+    if (Number.isFinite(error) && (error > 1.5 || Math.hypot(b.x - a.x, b.y - a.y) > 160)) {
       split(a, m, depth + 1);
       split(m, b, depth + 1);
     } else points.push(b);

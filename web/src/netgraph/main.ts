@@ -1,3 +1,4 @@
+import { isFrench, LANGUAGE_EVENT, refreshLanguage, t } from '../language';
 import { trafficNow } from '../clock';
 import { required } from '../dom';
 import { requestScreenAwake, releaseScreenAwake } from '../screenAwake';
@@ -221,9 +222,9 @@ async function start(): Promise<void> {
     const updateStatus = (): void => {
       const display = activityLabel(liveStore.snapshot, streamConnected);
       if (statusElement.dataset.state !== display.state) statusElement.dataset.state = display.state;
-      if (statusText.textContent !== display.text) statusText.textContent = display.text;
+      if (statusText.textContent !== t(display.text)) statusText.textContent = t(display.text);
       const { nodes, routes } = liveStore.snapshot;
-      const title = `${nodes.length.toLocaleString()} ${nodes.length === 1 ? 'node' : 'nodes'} · ${routes.length.toLocaleString()} ${routes.length === 1 ? 'route' : 'routes'}`;
+      const title = isFrench() ? `${nodes.length} nœud${nodes.length === 1 ? '' : 's'} · ${routes.length} trajet${routes.length === 1 ? '' : 's'}` : `${nodes.length.toLocaleString()} ${nodes.length === 1 ? 'node' : 'nodes'} · ${routes.length.toLocaleString()} ${routes.length === 1 ? 'route' : 'routes'}`;
       if (statusElement.title !== title) statusElement.title = title;
     };
 
@@ -246,6 +247,10 @@ async function start(): Promise<void> {
       if (emptyMessage.textContent !== message) emptyMessage.textContent = message;
     };
 
+    window.addEventListener(LANGUAGE_EVENT, () => {
+      updateStatus();
+      if (selectedNodeID) renderInspector();
+    });
     liveStore.subscribe((state, changes) => {
       graph.render(state, changes);
       if (changes?.reset || changes?.nodes?.length || changes?.routes?.length) refreshSearch();
@@ -279,6 +284,7 @@ async function start(): Promise<void> {
     window.addEventListener('pagehide', event => { if (!event.persisted) regions.destroy(); });
 
     const director = mountGraphFollow(graph, id => selectNode(id, true));
+    refreshLanguage();
     window.addEventListener('pagehide',event=>{if(!event.persisted)director.destroy();});
     const liveFeed = new LiveFeed(initial, {
       onConnection(connected) {
@@ -410,7 +416,7 @@ async function start(): Promise<void> {
     releaseScreenAwake();
     cancelInitialState();
     statusElement.dataset.state = 'offline';
-    statusText.textContent = 'Unavailable';
+    statusText.textContent = t('Unavailable');
     console.warn('Netgraph could not start:', error);
     fatal.hidden = false;
   }
@@ -457,8 +463,8 @@ function configureSound(sonifier: RouteSonifier): void {
     soundToggle.disabled = true;
     soundScene.disabled = true;
     soundVolume.disabled = true;
-    soundState.textContent = 'Unavailable';
-    soundPanelState.textContent = 'Unavailable';
+    soundState.textContent = t('Unavailable');
+    soundPanelState.textContent = t('Unavailable');
   }
   soundButton.addEventListener('click', () => {
     const opening = soundPanel.hidden;

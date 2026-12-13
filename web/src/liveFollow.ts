@@ -1,3 +1,4 @@
+import { isFrench } from './language';
 import { normalizePacketKind } from './trafficVisuals';
 import type { EndpointV2, PacketView } from './types';
 
@@ -51,11 +52,15 @@ export function followEndpoints(packet: PacketView): EndpointV2[] {
 
 export function followSummary(packet: PacketView): { title: string; detail: string } {
   const kind = normalizePacketKind(packet.payloadType);
-  if (packet.mode === 'observer') return { title: packet.observer.label || 'Observer', detail: `${kind} · heard here` };
+  if (packet.mode === 'observer') return { title: packet.observer.label || 'Observer', detail: isFrench() ? `${kind} · entendu ici` : `${kind} · heard here` };
   const first = packet.segments[0]?.from.label || 'Node';
   const last = packet.segments.at(-1)?.to.label || 'Node';
   const hops = packet.segments.length;
   const connected = packet.segments.every((hop, index) => index === 0 || packet.segments[index - 1]!.to.id === hop.from.id);
+  if (isFrench()) return {
+    title: connected ? `${first} → ${last}` : `${first} · ${hops} liens observés`,
+    detail: `${kind} · ${hops} ${hops === 1 ? 'saut confirmé' : 'sauts confirmés'}`,
+  };
   return { title: connected ? `${first} → ${last}` : `${first} · ${hops} observed links`, detail: `${kind} · ${hops} confirmed ${hops === 1 ? 'hop' : 'hops'}` };
 }
 
