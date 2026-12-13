@@ -16,6 +16,7 @@ import { attachMapNotice } from './mapNotice';
 import { DEFAULT_DISPLAY, DISPLAY_EVENT, displayPreferences, initializeDisplay, updateDisplay, applyDisplayChrome } from './displayPreferences';
 import './maplibre-base.css';
 import './styles.css';
+import './linkProfile.css';
 import { cancelInitialState } from './initialState';
 import { fetchState, LiveFeed, takeInitialState } from './api';
 import { RouteSonifier, type SoundScene } from './audio';

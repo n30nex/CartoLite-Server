@@ -2,7 +2,6 @@ import type { NodeV2, RouteSegmentView } from './types';
 import type { Coordinate } from './worldGeometry';
 import { longitudeDelta } from './worldGeometry';
 import { displayColor, prefersReducedMotion } from './displayPreferences';
-import './linkProfile.css';
 
 export function endpointDistanceKM(a: NodeV2, b: NodeV2): number {
   const radians = Math.PI / 180, latitude = (b.lat - a.lat) * radians, longitude = longitudeDelta(a.lng, b.lng) * radians;

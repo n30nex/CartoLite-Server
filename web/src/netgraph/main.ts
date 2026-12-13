@@ -15,6 +15,7 @@ import { populateSoundScenes, syncSoundScene } from '../soundScenes';
 import { initializeDisplay } from '../displayPreferences';
 import { mountNetgraphDisplay } from '../displayControls';
 import './styles.css';
+import '../linkProfile.css';
 import { cancelInitialState } from '../initialState';
 import { fetchState, LiveFeed, takeInitialState } from '../api';
 import { RouteSonifier, type SoundScene } from '../audio';
