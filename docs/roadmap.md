@@ -1,5 +1,19 @@
 # CartoLite delivery roadmap
 
+## Next releases · Terrain, motion and everyday use
+
+Ship in small paired releases. Each row has a separate acceptance check. Versioned release notes and the exact-image deployment record establish what has shipped.
+
+| Phase | Scope | Acceptance |
+| --- | --- | --- |
+| 1 · Keep the map responsive | Align Worldwide startup with Canada. Coalesce terrain updates during camera movement and turn down only decorative passes. Compare consistent traffic loads and extend density coverage. | Retain the original 4k/7k budgets. Draw all 12,000 connections in a second 5,000-node scene. Record queue delay, heap, GPU objects and input recovery. Exercise hidden, resume and terrain. Extend with an overnight soak and real phone measurements before claiming all-day results. |
+| 2 · Inspect a confirmed link | On-demand elevation cross-section, distance and live progress in the Map and Netgraph inspectors. Share the geographic path and handle the date line. | Check flat, mountain, failed tile and seam scenes. Leave missing samples blank. No new traffic fields, inferred links, antenna heights or coverage predictions. No elevation fetch on idle pages. |
+| 3 · Motion and Follow | Refine source, relay and arrival pulses, fade recent trails, adjust atmosphere and decoration by density. Smooth Follow for multi-hop traffic. | Compare the same synthetic sequence at every graphics setting. Preserve timing, reduced motion, hold, manual interruption and quiet periods. |
+| 4 · Personal tools | Local favourites, filtered Find, named views, wall mode, battery saving and language preferences. Start with Canadian French and an extensible translation catalog. | Keyboard, large text, narrow layouts, blocked storage, reset, background recovery, visible attribution and honest connection status. No accounts or stored packet history. |
+| 5 · Worldwide setup | Private MQTT checks, guided setup, instance name, regional defaults and actionable troubleshooting. Canada retains its managed configuration. | Exercise unreachable broker, denied subscription, empty topic, region mismatch and first positioned advert. Verify privacy, existing Compose upgrades and clean anonymous installs on both architectures. |
+
+Promote only the tested Actions images. For Canada, verify the live target, encrypted off-host backup and isolated restore before cutover. Verify public views, traffic, checkpoint progress and resource health for at least five minutes. Roll back on failure. Worldwide publishes self-hosted images and installer files.
+
 ## 0.14.2 · First mesh paint
 
 Start one fresh network request alongside the renderer, draw the mesh independently of provider tiles, and schedule large route sets by work time. Check real rendered nodes, GPU draw calls, search and stream ownership with synthetic browser fixtures. [Release notes](releases/0.14.2.md)
