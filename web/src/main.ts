@@ -7,6 +7,7 @@ import { mountSoundPreview } from './soundPreview';
 import { requestedNode } from './selection';
 import { mountScopeControls } from './scopeControls';
 import { mountCinematicDock, mountLayerCombinations } from './cinematicChrome';
+import { mountScenes } from './savedScenes';
 import { browserStorage } from './browserStorage';
 import { populateSoundScenes, syncSoundScene } from './soundScenes';
 import { mountDisplayControls } from './displayControls';
@@ -307,12 +308,12 @@ async function start(): Promise<void> {
       liveMap.resetNorth();
       persistUiPreference({ terrainBearing: 0 });
     });
+    const toggles = [
+      ['terrain-button', 'terrain3D'], ['hillshade-button', 'hillshade'], ['buildings-button', 'buildings'], ['routes-button', 'routes'],
+      ['heatmap-button', 'heatmap'], ['clusters-button', 'clusters'],
+      ...extraLayers.map(([id, key]) => [id, key] as const),
+    ] as const;
     const resetLayers = (): void => {
-      const toggles = [
-        ['terrain-button', 'terrain3D'], ['hillshade-button', 'hillshade'], ['buildings-button', 'buildings'], ['routes-button', 'routes'],
-        ['heatmap-button', 'heatmap'], ['clusters-button', 'clusters'],
-        ...extraLayers.map(([id, key]) => [id, key] as const),
-      ] as const;
       for (const [id, key] of toggles) {
         const button = document.getElementById(id);
         if (button && uiPreferences[key] !== DEFAULT_UI_PREFERENCES[key]) button.click();
@@ -339,12 +340,30 @@ async function start(): Promise<void> {
       liveMap.setRouteWindow(window);
       persistUiPreference({ routeWindow: window });
     });
+    mountScenes(required<HTMLElement>('map-appearance-content'), () => ({
+      ...liveMap.view(), pitch: liveMap.map.getPitch(), bearing: liveMap.map.getBearing(),
+      routeWindow: uiPreferences.routeWindow,
+      layers: Object.fromEntries(toggles.map(([, key]) => [key, uiPreferences[key]])),
+    }), scene => {
+      pauseLiveFollow();
+      for (const [id, key] of toggles) {
+        if (typeof scene.layers[key] === 'boolean' && scene.layers[key] !== uiPreferences[key]) document.getElementById(id)?.click();
+      }
+      routeWindow.value = scene.routeWindow;
+      routeWindow.dispatchEvent(new Event('change'));
+      liveMap.map.stop();
+      liveMap.map.jumpTo({ center: scene.center, zoom: scene.zoom, pitch: uiPreferences.terrain3D ? scene.pitch : 0, bearing: scene.bearing });
+    });
     const renderNodeSearch = wireNodeSearch({
       input: nodeSearch,
       results: nodeSearchResults,
       metrics: mapElement,
       ready: () => liveMap.nodesReady,
-      search: (query) => liveMap.findNodes(query),
+      search: (query, accept) => liveMap.findNodes(query, 8, accept),
+      viewport: () => {
+        const bounds = liveMap.map.getBounds();
+        return (node) => bounds.contains([node.lng, node.lat]);
+      },
       select(nodeID) {
         pauseLiveFollow();
         liveMap.selectNodeByID(nodeID, true);

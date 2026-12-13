@@ -8,6 +8,9 @@ function state(value: string): void {
 }
 
 export function requestScreenAwake(): Promise<void> {
+  if (document.documentElement.dataset.batterySaver === 'true' && !/CartoLiteAndroid\//.test(navigator.userAgent)) {
+    state('economy'); return Promise.resolve();
+  }
   wanted = true;
   if (/CartoLiteAndroid\//.test(navigator.userAgent)) { state('native'); return Promise.resolve(); }
   if (document.documentElement.dataset.viewClass !== 'mobile' && !matchMedia('(pointer: coarse)').matches) {

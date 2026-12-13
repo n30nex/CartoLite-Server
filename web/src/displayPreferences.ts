@@ -67,7 +67,17 @@ export function setDisplayColors(colors: Record<string,string> = {}): void {
   if(JSON.stringify(safe)===JSON.stringify(viewColors))return;
   viewColors=safe; hasViewColors=Object.keys(safe).length>0; viewLightColors={...LIGHT_COLORS,...safe}; colorRevision++;
 }
-export function displayPreferences(): Readonly<DisplayPreferences> { return current; }
+let reduced: DisplayPreferences | undefined;
+function economize(): DisplayPreferences {
+  return { ...current, quality: 'economy', effects: current.effects === 'minimal' ? 'minimal' : 'calm' };
+}
+export function setBatterySaver(enabled: boolean): void {
+  if (Boolean(reduced) === enabled) return;
+  reduced = enabled ? economize() : undefined;
+  applyDisplayChrome();
+  window.dispatchEvent(new Event(DISPLAY_EVENT));
+}
+export function displayPreferences(): Readonly<DisplayPreferences> { return reduced ?? current; }
 export function lightScene(): boolean { return !document.documentElement.hasAttribute('data-terminal') && current.basemap !== 'dark'; }
 export function displayColor(color: string, light = lightScene()): string {
   if(!light && !hasViewColors)return color;
@@ -157,12 +167,13 @@ export function updateDisplay(update: Partial<DisplayPreferences>): void {
   window.dispatchEvent(new Event(DISPLAY_EVENT));
 }
 export function applyDisplayChrome(): void {
+  if (reduced) reduced = economize();
   const root = document.documentElement;
   root.dataset.theme = current.theme === 'map' ? (lightScene() ? 'light' : 'dark') : current.theme;
   root.dataset.palette = current.palette;
   root.dataset.basemap = current.basemap;
   root.dataset.routePreset = current.preset;
-  root.dataset.effects = current.effects;
+  root.dataset.effects = displayPreferences().effects;
   root.dataset.detail = current.detail;
   root.dataset.motion = prefersReducedMotion() ? 'reduced' : 'full';
   root.dataset.textSize = current.textSize;
@@ -183,7 +194,7 @@ export function applyDisplayChrome(): void {
 export function prefersReducedMotion(): boolean {
   return current.motion === 'reduced' || (current.motion === 'system' && typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
 }
-export function effectStrength(): number { return current.effects === 'minimal' ? 0 : current.effects === 'calm' ? 0.35 : 1; }
+export function effectStrength(): number { return displayPreferences().effects === 'minimal' ? 0 : displayPreferences().effects === 'calm' ? 0.35 : 1; }
 export function scenePalette() {
   return lightScene() ? { core: '#18383f', outline: '#f8faf4', muted: '#49656a', grid: '#c9d5d0', selection: '#005c52' }
     : { core: '#efffff', outline: '#071319', muted: '#a8bcc7', grid: '#183039', selection: '#72ffe1' };

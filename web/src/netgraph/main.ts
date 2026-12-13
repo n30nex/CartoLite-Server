@@ -420,7 +420,8 @@ function wireSearch(renderer: NetgraphRenderer, select: (nodeID: string) => void
     input: nodeSearch,
     results: nodeSearchResults,
     metrics: stage,
-    search: (query) => searchNodes(renderer.connectedNodes(), query),
+    search: (query, accept) => searchNodes(renderer.connectedNodes(), query, 8, accept),
+    viewport: () => node => renderer.inView(node.id),
     select(nodeID) {
       select(nodeID);
       closeFindPanel();

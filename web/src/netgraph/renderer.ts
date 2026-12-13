@@ -452,6 +452,8 @@ export class NetgraphRenderer implements ViewportProjector {
   }
   #residueMS(): number { return this.#regionLayout.routes ? residueLifetime() : 1800; }
 
+  inView(id: string): boolean { return this.#pointVisible(this.#screenPoint(id), 0); }
+
   *connectedNodes(): IterableIterator<NodeV2> {
     for (const id of this.#layout.connectedNodeIDs) {
       const node = this.#nodesByID.get(id);

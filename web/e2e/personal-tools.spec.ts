@@ -1,0 +1,55 @@
+import { expect, test } from '@playwright/test';
+import { visualFixture } from './visualFixtures';
+import { openMapOptions } from './mapControls';
+
+test('Favourites follow a viewer between Map and Netgraph and filter before search', async ({page}, info) => {
+  if (info.project.name === 'mobile') await page.setViewportSize({width: 320, height: 640});
+  await visualFixture(page);
+  await page.goto('/?node=visual-a');
+  const star = page.locator('.node-star');
+  await star.click();
+  await expect(star).toHaveAttribute('aria-pressed', 'true');
+  await page.goto('/netgraph/');
+  await page.locator('#find-button').click();
+  const panel = page.locator('#find-panel');
+  await panel.locator('.find-filters summary').click();
+  await panel.getByLabel('Find within').selectOption('star');
+  await expect(panel.locator('.node-search-result')).toHaveCount(1);
+  await expect(panel.locator('.node-search-result')).toContainText('Visual Alpha');
+  await panel.getByLabel('Node type').selectOption('sensor');
+  await expect(panel.locator('.node-search-result')).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.locator('#node-search')).toBeFocused();
+  await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-opened', '1');
+});
+
+test('View recall, wall display and economy override preserve the active scene', async ({page}) => {
+  await visualFixture(page);
+  await page.goto('/');
+  await openMapOptions(page);
+  const bookmarks = page.locator('.scene-bookmarks');
+  await bookmarks.locator('summary').click();
+  await bookmarks.getByLabel('View name').fill('Station');
+  await bookmarks.getByLabel('View name').press('Enter');
+  await page.locator('#routes-button').click();
+  await expect(page.locator('#map')).toHaveAttribute('data-routes-visible', 'false');
+  await bookmarks.getByRole('button',{name:'Station', exact:true}).click();
+  await expect(page.locator('#map')).toHaveAttribute('data-routes-visible', 'true');
+  const modes = page.locator('.viewing-modes');
+  await modes.locator('summary').click();
+  const quality = page.locator('[data-display="quality"]');
+  await quality.selectOption('high');
+  await modes.locator('#battery-mode').check();
+  await expect(quality).toHaveValue('economy');
+  await expect(quality).toBeDisabled();
+  await modes.locator('#battery-mode').uncheck();
+  await expect(quality).toHaveValue('high');
+  await modes.locator('#wall-mode').check();
+  await page.locator('#layers-close').click();
+  await page.locator('body').evaluate(() => (document.activeElement as HTMLElement)?.blur());
+  await page.mouse.move(55, 110);
+  await expect(page.locator('html')).toHaveAttribute('data-wall-idle','true',{timeout:10000});
+  await page.keyboard.press('Escape');
+  await expect(page.locator('html')).not.toHaveAttribute('data-wall-display','true');
+  await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-opened', '1');
+});

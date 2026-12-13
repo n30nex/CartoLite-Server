@@ -961,8 +961,8 @@ export class LiveMap {
 
   get nodesReady(): boolean { return this.#layersReady && this.#lastState !== undefined; }
 
-  findNodes(query: string, limit = 8): NodeSearchResult[] {
-    return searchNodes(this.#nodesByID.values(), query, limit);
+  findNodes(query: string, limit = 8, accept?: (node: NodeV2) => boolean): NodeSearchResult[] {
+    return searchNodes(this.#nodesByID.values(), query, limit, accept);
   }
 
   selectNodeByID(nodeID: string, recenter = true): boolean {

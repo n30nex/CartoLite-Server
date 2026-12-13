@@ -1,3 +1,4 @@
+import { favouriteButton } from './favourites';
 import { trafficNow } from './clock';
 import { isRecentNeighborRoute } from './routeFocus';
 import type { NodeRole, NodeV2, RouteV2 } from './types';
@@ -70,15 +71,15 @@ export function buildNodeInspectorModel(
 
 const labelOrder = new Intl.Collator(undefined, { sensitivity: 'base' });
 
-export function searchNodes(nodes: Iterable<NodeV2>, rawQuery: string, limit = 8): NodeSearchResult[] {
+export function searchNodes(nodes: Iterable<NodeV2>, rawQuery: string, limit = 8, accept?: (node: NodeV2) => boolean): NodeSearchResult[] {
   const query = rawQuery.trim().toLocaleLowerCase();
   const count = Math.floor(limit);
-  if (!query || !(count > 0)) return [];
+  if ((!query && !accept) || !(count > 0)) return [];
   const results: NodeSearchResult[] = [];
   for (const node of nodes) {
     const label = node.label.trim().toLocaleLowerCase();
     const rank = label === query ? 0 : label.startsWith(query) ? 1 : label.includes(query) ? 2 : null;
-    if (rank === null) continue;
+    if (rank === null || (accept && !accept(node))) continue;
     // Keep just the best few matches even when every label shares a prefix.
     let low = 0, high = results.length;
     while (low < high) {
@@ -143,6 +144,7 @@ export function createNodeInspectorContent(
     region.textContent = options.regionLabel; titleWrap.append(region);
   }
   header.append(titleWrap);
+  if (options.onProfile || options.onInspectConnection) header.append(favouriteButton(ownerDocument, model.node.id));
   if (options.onInspectConnection) {
     const map = ownerDocument.createElement('a'); map.className = 'inspector-map-link'; map.textContent = 'Map';
     map.href = '/?node=' + encodeURIComponent(model.node.id); map.setAttribute('aria-label', 'Open selected node on map'); header.append(map);
