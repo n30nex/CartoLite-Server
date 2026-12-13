@@ -48,6 +48,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
   #buildEpoch = 0;
   #prepared?: PreparedMesh;
   #cameraKey = '';
+  #hiddenMatrix?: number[];
   #moving = false;
   #resumeDetail = (): void => {
     if (!this.#moving) return;
@@ -102,6 +103,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     map.off('terrain', this.#terrainChanged);
     map.off('sourcedata', this.#sourceChanged);
     map.off('render',this.#settleVisibility);
+    this.#hiddenMatrix = undefined;
     this.#clearBuffers();
     if (this.#resources) gl.deleteProgram(this.#resources.program);
     this.#resources = undefined;
@@ -120,6 +122,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
       JSON.stringify(this.#map.getPadding())].join(':');
     if (key === this.#cameraKey) return;
     this.#cameraKey = key;
+    this.#hiddenMatrix = undefined;
     const center = MercatorCoordinate.fromLngLat(location);
     if (this.#map.getTerrain() || Math.abs(center.x - this.#origin[0]) > 1 / 256 || Math.abs(center.y - this.#origin[1]) > 1 / 256) this.#scheduleResample();
   };
@@ -140,6 +143,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
   #invalidate = (): void => { this.#dirty = true; if (this.#visible) this.#map?.triggerRepaint(); };
   #settleVisibility = (): void => { this.#map?.triggerRepaint(); };
   #terrainChanged = (): void => {
+    this.#hiddenMatrix = undefined;
     this.#cancelBuild();
     // A flat mesh has neither terrain heights nor viewport culling. Do not draw
     // it in the new 3D camera while the correct terrain geometry is prepared.
@@ -164,10 +168,21 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     if (!visible) this.#cancelBuild();
     // Keep this custom layer's slot stable: native visibility changes rebuild
     // terrain's render-to-texture stacks. The draw guard hides the strokes.
-    // Complete the compositor handoff even when the scene becomes entirely
-    // still. This is one final frame per toggle, not a permanent repaint loop.
     this.#map?.off('render',this.#settleVisibility);
-    this.#map?.once('render',this.#settleVisibility);
+    if (visible && this.#map?.getTerrain()) {
+      // An idle terrain frame can be costly on software GPUs. Start the CPU
+      // pass with the final hidden frame's projection, then repaint only when
+      // there is new geometry to upload. Camera/DEM changes queue a follow-up.
+      const matrix = this.#hiddenMatrix;
+      this.#hiddenMatrix = undefined;
+      if (matrix && this.#resources && !this.#moving && !this.#map.isMoving()) {
+        this.#startUpload(matrix);
+        return;
+      }
+    } else {
+      // Complete the compositor handoff on flat views and when hiding routes.
+      this.#map?.once('render',this.#settleVisibility);
+    }
     this.#map?.triggerRepaint();
   }
   setMaximumBand(band: number): void {
@@ -356,16 +371,25 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     this.#building = false;
     if (terrain || sliceStarted !== started) map.triggerRepaint();
   }
-  render(gl: GL, options: CustomRenderMethodInput): void {
-    if (!this.#resources || !this.#map || !this.#visible) return;
-    if(this.#colorRevision !== displayColorRevision()) {
-      this.#colorRevision=displayColorRevision(); this.#cancelBuild();
+  #startUpload(matrix: number[]): void {
+    if (this.#colorRevision !== displayColorRevision()) {
+      this.#colorRevision = displayColorRevision();
+      this.#cancelBuild();
     }
-    if (this.#dirty && !this.#building && !this.#prepared) void this.#upload(Array.from(options.defaultProjectionData.mainMatrix)).catch(() => {
+    if (!this.#dirty || this.#building || this.#prepared) return;
+    void this.#upload(matrix).catch(() => {
       this.#building = false;
       if (this.#map) this.#map.getContainer().dataset.routeMeshBusy = 'false';
       console.warn('Historical route geometry could not be prepared');
     });
+  }
+  render(gl: GL, options: CustomRenderMethodInput): void {
+    if (!this.#resources || !this.#map) return;
+    if (!this.#visible) {
+      this.#hiddenMatrix = this.#map.getTerrain() ? Array.from(options.defaultProjectionData.mainMatrix) : undefined;
+      return;
+    }
+    if (this.#dirty || this.#colorRevision !== displayColorRevision()) this.#startUpload(Array.from(options.defaultProjectionData.mainMatrix));
     if (this.#prepared) {
       const commitStarted = performance.now();
       const mesh = this.#prepared;
