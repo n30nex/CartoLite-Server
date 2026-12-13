@@ -6,6 +6,7 @@ import '../networkControls.css';
 import { mountRegionControls } from './regionControls';
 import { mountGraphFollow } from './follow';
 import { mountGraphCamera } from './cameraControls';
+import { LinkProfile } from '../linkProfile';
 import { createRouteInspector } from './routeInspector';
 import { mountSoundPreview } from '../soundPreview';
 import { requestedNode, rememberNode, replaceInspector } from '../selection';
@@ -14,6 +15,7 @@ import { populateSoundScenes, syncSoundScene } from '../soundScenes';
 import { initializeDisplay } from '../displayPreferences';
 import { mountNetgraphDisplay } from '../displayControls';
 import './styles.css';
+import '../linkProfile.css';
 import { cancelInitialState } from '../initialState';
 import { fetchState, LiveFeed, takeInitialState } from '../api';
 import { RouteSonifier, type SoundScene } from '../audio';
@@ -95,6 +97,8 @@ async function start(): Promise<void> {
   let feed: LiveFeed | undefined;
   let selectedNodeID: string | null = null;
   let selectedRouteIDs: string[] = [];
+  let profile: LinkProfile | undefined;
+  window.addEventListener('pagehide', event => { if (!event.persisted) profile?.destroy(); });
   let streamConnected = false;
   let minuteTimer: number | undefined;
   let selectNode: (nodeID: string | null, focus?: boolean) => void = () => undefined;
@@ -144,14 +148,20 @@ async function start(): Promise<void> {
         if (routes.length) {
           graph.setSelectedRoute(routes.length === 1 ? routes[0]!.id : null);
           inspectorSheet.setAttribute('aria-label', routes.length === 1 ? 'Selected connection details' : 'Choose a connection');
-          replaceInspector(inspectorSheet, createRouteInspector(document, routes, graph.getNodes(), {
+          const content = createRouteInspector(document, routes, graph.getNodes(), {
             window: routeWindow.selectedOptions[0]?.textContent ?? 'this window', onClose: () => selectNode(null),
             onSelectRoute: id => selectRoutes([id], true), onSelectNode: id => selectNode(id, true),
-          }));
+          });
+          const link = routes.length === 1 ? routes[0] : undefined;
+          const a = link && graph.getNodes().get(link.fromId), b = link && graph.getNodes().get(link.toId);
+          if (a && b) profile = LinkProfile.attach(profile, content, a, b);
+          else { profile?.destroy(); profile = undefined; }
+          replaceInspector(inspectorSheet, content);
           inspectorSheet.hidden = false; return;
         }
         graph.setSelectedRoute(null);
       }
+      profile?.destroy(); profile = undefined;
       if (!selectedNodeID) {
         if (inspectorSheet.contains(document.activeElement)) findButton.focus();
         inspectorSheet.replaceChildren(); inspectorSheet.hidden = true;
@@ -411,7 +421,8 @@ function wireSearch(renderer: NetgraphRenderer, select: (nodeID: string) => void
     input: nodeSearch,
     results: nodeSearchResults,
     metrics: stage,
-    search: (query) => searchNodes(renderer.connectedNodes(), query),
+    search: (query, accept) => searchNodes(renderer.connectedNodes(), query, 8, accept),
+    viewport: () => node => renderer.inView(node.id),
     select(nodeID) {
       select(nodeID);
       closeFindPanel();

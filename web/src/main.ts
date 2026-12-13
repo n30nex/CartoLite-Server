@@ -7,6 +7,7 @@ import { mountSoundPreview } from './soundPreview';
 import { requestedNode } from './selection';
 import { mountScopeControls } from './scopeControls';
 import { mountCinematicDock, mountLayerCombinations } from './cinematicChrome';
+import { mountScenes } from './savedScenes';
 import { browserStorage } from './browserStorage';
 import { populateSoundScenes, syncSoundScene } from './soundScenes';
 import { mountDisplayControls } from './displayControls';
@@ -15,6 +16,7 @@ import { attachMapNotice } from './mapNotice';
 import { DEFAULT_DISPLAY, DISPLAY_EVENT, displayPreferences, initializeDisplay, updateDisplay, applyDisplayChrome } from './displayPreferences';
 import './maplibre-base.css';
 import './styles.css';
+import './linkProfile.css';
 import { cancelInitialState } from './initialState';
 import { fetchState, LiveFeed, takeInitialState } from './api';
 import { RouteSonifier, type SoundScene } from './audio';
@@ -185,7 +187,12 @@ async function start(): Promise<void> {
     let configUnavailable = false;
     await loadBasemapConfiguration().catch(() => { configUnavailable = true; });
     // Start in the saved viewport while the network snapshot is in flight.
-    const initialView = loadSavedView(browserStorage(), activeViewClass);
+    const saved = loadSavedView(browserStorage(), activeViewClass);
+    // The server has validated these optional coordinates before embedding them.
+    const home = document.documentElement.dataset.mapHome?.split(',').map(Number);
+    const operatorHome = home?.length === 3 && home.every(Number.isFinite)
+      ? { center: [home[0]!, home[1]!] as [number, number], zoom: home[2]! } : null;
+    const initialView = saved ?? operatorHome;
     const liveMap = new LiveMap(
       mapElement,
       required<HTMLElement>('tooltip'),
@@ -307,12 +314,12 @@ async function start(): Promise<void> {
       liveMap.resetNorth();
       persistUiPreference({ terrainBearing: 0 });
     });
+    const toggles = [
+      ['terrain-button', 'terrain3D'], ['hillshade-button', 'hillshade'], ['buildings-button', 'buildings'], ['routes-button', 'routes'],
+      ['heatmap-button', 'heatmap'], ['clusters-button', 'clusters'],
+      ...extraLayers.map(([id, key]) => [id, key] as const),
+    ] as const;
     const resetLayers = (): void => {
-      const toggles = [
-        ['terrain-button', 'terrain3D'], ['hillshade-button', 'hillshade'], ['buildings-button', 'buildings'], ['routes-button', 'routes'],
-        ['heatmap-button', 'heatmap'], ['clusters-button', 'clusters'],
-        ...extraLayers.map(([id, key]) => [id, key] as const),
-      ] as const;
       for (const [id, key] of toggles) {
         const button = document.getElementById(id);
         if (button && uiPreferences[key] !== DEFAULT_UI_PREFERENCES[key]) button.click();
@@ -339,12 +346,30 @@ async function start(): Promise<void> {
       liveMap.setRouteWindow(window);
       persistUiPreference({ routeWindow: window });
     });
+    mountScenes(required<HTMLElement>('map-appearance-content'), () => ({
+      ...liveMap.view(), pitch: liveMap.map.getPitch(), bearing: liveMap.map.getBearing(),
+      routeWindow: uiPreferences.routeWindow,
+      layers: Object.fromEntries(toggles.map(([, key]) => [key, uiPreferences[key]])),
+    }), scene => {
+      pauseLiveFollow();
+      for (const [id, key] of toggles) {
+        if (typeof scene.layers[key] === 'boolean' && scene.layers[key] !== uiPreferences[key]) document.getElementById(id)?.click();
+      }
+      routeWindow.value = scene.routeWindow;
+      routeWindow.dispatchEvent(new Event('change'));
+      liveMap.map.stop();
+      liveMap.map.jumpTo({ center: scene.center, zoom: scene.zoom, pitch: uiPreferences.terrain3D ? scene.pitch : 0, bearing: scene.bearing });
+    });
     const renderNodeSearch = wireNodeSearch({
       input: nodeSearch,
       results: nodeSearchResults,
       metrics: mapElement,
       ready: () => liveMap.nodesReady,
-      search: (query) => liveMap.findNodes(query),
+      search: (query, accept) => liveMap.findNodes(query, 8, accept),
+      viewport: () => {
+        const bounds = liveMap.map.getBounds();
+        return (node) => bounds.contains([node.lng, node.lat]);
+      },
       select(nodeID) {
         pauseLiveFollow();
         liveMap.selectNodeByID(nodeID, true);
@@ -562,7 +587,10 @@ async function start(): Promise<void> {
         if (!startup.signal.aborted && !liveMap.getSelectedNodeID()) liveMap.selectNodeByID(requestedSelection, false);
       }, { once: true });
     }
-    if (initialView) {
+    if (operatorHome && !saved) {
+      mapElement.dataset.viewSource = 'operator';
+      liveMap.map.jumpTo(operatorHome);
+    } else if (initialView) {
       mapElement.dataset.viewSource = liveMap.restore(initialView.center, initialView.zoom, initial.nodes)
         ? 'saved'
         : 'home-no-activity';
@@ -595,6 +623,9 @@ async function start(): Promise<void> {
           mapElement.dataset.viewSource = liveMap.restore(restored.center, restored.zoom, liveStore.snapshot.nodes)
             ? 'saved'
             : 'home-no-activity';
+        } else if (operatorHome) {
+          mapElement.dataset.viewSource = 'operator';
+          liveMap.map.jumpTo(operatorHome);
         } else {
           mapElement.dataset.viewSource = 'home';
           liveMap.home(liveStore.snapshot.nodes);
@@ -673,7 +704,8 @@ async function start(): Promise<void> {
     soundScene.addEventListener('change', () => routeSonifier.setScene(soundScene.value as SoundScene));
     resetButton.addEventListener('click', () => {
       setLiveFollow(false);
-      liveMap.home(liveStore.snapshot.nodes);
+      if (operatorHome) liveMap.reset(operatorHome.center, operatorHome.zoom);
+      else liveMap.home(liveStore.snapshot.nodes);
     });
     lastUpdate.textContent = formatUpdate(updatedAt);
   } catch (error) {

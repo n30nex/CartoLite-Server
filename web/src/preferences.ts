@@ -134,7 +134,7 @@ export function saveUiPreferences(storage: Storage, preferences: UiPreferences):
   }
 }
 
-function isSavedRouteWindow(value: unknown): value is SavedRouteWindow {
+export function isSavedRouteWindow(value: unknown): value is SavedRouteWindow {
   return value === 'auto' || value === '15m' || value === '1h' || value === '6h' || value === '24h';
 }
 

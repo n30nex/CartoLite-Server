@@ -126,3 +126,17 @@
   color:var(--ink-strong); text-decoration:none; background:var(--selected); border-radius:var(--radius-control);
 }
 :is(#app,#netgraph-app) #fatal a:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }
+
+.node-star { flex:none; width:40px; min-height:40px; border:1px solid var(--panel-border); border-radius:var(--radius-control); background:var(--field-bg); color:var(--ink-strong); font-size:20px; line-height:1; }
+.node-star[aria-pressed=true] { color:var(--focus-ring); background:var(--selected); }
+.find-filters { flex:none; min-width:0; font-size:12px; color:var(--ink-strong); }
+.find-filters summary { cursor:pointer; padding:8px 2px; line-height:1.35; }
+.find-filters[open] { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; }
+.find-filters :is(summary,button) { grid-column:1/-1; }
+.find-filters :is(select,button) { border:1px solid var(--panel-border); border-radius:var(--radius-control); min-width:0; width:100%; padding:4px; min-height:38px; color:var(--ink-strong); background:var(--field-bg); }
+:root[data-text-size=large] .find-filters { font-size:15px; }
+/* Let short landscape screens scroll the whole panel. The first result
+   must still have a touch target after the keyboard and filters take space. */
+:root .find-panel:has(.find-filters) { overflow-y:auto; overscroll-behavior:contain; }
+html:root[data-mobile-dock="true"] .find-panel .node-search-results:not(:empty) { min-height:60px; }
+@media (pointer:coarse) { .node-star,.find-filters :is(select,button,summary) { min-height:44px; } }

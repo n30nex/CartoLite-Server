@@ -1,4 +1,5 @@
 import './display.css';
+import { mountViewingModes } from './viewingModes';
 import { TERMINAL_PAGE } from './preferences';
 import './cinematic.css';
 import { DEFAULT_DISPLAY, DISPLAY_EVENT, INTERFACE_PALETTES, ROUTE_PRESETS, displayPreferences, initializeDisplay, updateDisplay, type DisplayPreferences } from './displayPreferences';
@@ -36,6 +37,7 @@ export function mountDisplayControls(parent: HTMLElement, surface: 'map' | 'netg
     duplicateOpacity.replaceWith(oldOpacityLabel);
   }
   parent.append(section);
+  if (surface !== 'labs' && document.querySelector('#app, #netgraph-app')) mountViewingModes(section);
   const sync = (): void => {
     const settings = displayPreferences();
     for (const input of section.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-display]')) input.value = String(settings[input.dataset.display as keyof DisplayPreferences]);

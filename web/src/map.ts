@@ -1,3 +1,4 @@
+import { LinkProfile } from './linkProfile';
 import { installStationIcons } from './stationIcons';
 import { trafficNow } from './clock';
 import { followViewport } from './cinematicChrome';
@@ -225,6 +226,19 @@ export class LiveMap {
   #tooltipSize: TooltipSize = { width: 0, height: 0 };
   #lastFocusSignature: string | undefined;
   #inspectorSignature = '';
+  #profile?: LinkProfile;
+  #profileNeighbor?: string;
+  #cursor?: maplibregl.Marker;
+  #clearProfile(): void {
+    this.#profile?.destroy();
+    this.#profile = undefined;
+    this.#profileNeighbor = undefined;
+  }
+  #inspectProfile(id: string): void {
+    this.#profileNeighbor = id;
+    this.#renderNodeInspector(true);
+    this.#profile?.open();
+  }
   #nodeInspectorPopup?: maplibregl.Popup;
   #nodeInspectorPopupAnchor?: 'left' | 'right';
   #suppressPopupClose = false;
@@ -727,13 +741,6 @@ export class LiveMap {
     if (inside) return false;
     const now = performance.now();
     if (!canMoveLiveFollow(this.#lastFollowMoveAt, now)) return false;
-    this.#lastFollowMoveAt = now;
-    this.container.dataset.cameraMode = 'director';
-    if (this.#directorTimer !== undefined) window.clearTimeout(this.#directorTimer);
-    this.#directorTimer = window.setTimeout(() => {
-      this.#directorTimer = undefined;
-      this.container.dataset.cameraMode = 'idle';
-    }, 1500);
     const bounds = new maplibregl.LngLatBounds();
     const anchor = endpoints[0]!.lng;
     for (const endpoint of endpoints) bounds.extend([anchor + longitudeDelta(anchor, endpoint.lng), endpoint.lat]);
@@ -742,8 +749,18 @@ export class LiveMap {
       bearing: this.map.getBearing(),
       maxZoom: endpoints.length===1 ? this.map.getZoom() : Math.min(this.#followZoom,this.map.getZoom()),
     });
-    if (!camera) return false;
-    this.map.easeTo({ ...camera, duration: this.#reducedMotion ? 0 : 1400, essential: false, easeId: 'cartolite-live-follow' });
+    if (!camera?.center) return false;
+    const point = this.map.project(camera.center);
+    const travel = Math.hypot(point.x - viewport.width / 2, point.y - viewport.height / 2);
+    const duration = followMoveDuration(travel, Math.hypot(viewport.width, viewport.height), this.#reducedMotion);
+    this.#lastFollowMoveAt = now;
+    this.container.dataset.cameraMode = 'director';
+    if (this.#directorTimer !== undefined) window.clearTimeout(this.#directorTimer);
+    this.#directorTimer = window.setTimeout(() => {
+      this.#directorTimer = undefined;
+      this.container.dataset.cameraMode = 'idle';
+    }, duration + 100);
+    this.map.easeTo({ ...camera, duration, easing: t => t * t * (3 - 2 * t), essential: false, easeId: 'cartolite-live-follow' });
     return true;
   }
 
@@ -944,8 +961,8 @@ export class LiveMap {
 
   get nodesReady(): boolean { return this.#layersReady && this.#lastState !== undefined; }
 
-  findNodes(query: string, limit = 8): NodeSearchResult[] {
-    return searchNodes(this.#nodesByID.values(), query, limit);
+  findNodes(query: string, limit = 8, accept?: (node: NodeV2) => boolean): NodeSearchResult[] {
+    return searchNodes(this.#nodesByID.values(), query, limit, accept);
   }
 
   selectNodeByID(nodeID: string, recenter = true): boolean {
@@ -1079,7 +1096,7 @@ export class LiveMap {
 
   #updateSky(): void {
     const light = this.#lightScene();
-    this.map.setSky(this.#terrain3D ? { 'sky-color': light ? '#cfe1e8' : '#14242e', 'horizon-color': light ? '#eef1ee' : '#29424a', 'fog-color': light ? '#dce7e5' : '#14242e', 'horizon-fog-blend': 0.15 } : {});
+    this.map.setSky(this.#terrain3D ? { 'sky-color': light ? '#c9deed' : '#0c192a', 'horizon-color': light ? '#f7f1e4' : '#365463', 'fog-color': light ? '#e1e9ed' : '#192e3d', 'horizon-fog-blend': 0.24 } : {});
   }
 
 
@@ -1111,6 +1128,7 @@ export class LiveMap {
   destroy(): void {
     if (this.#destroyed) return;
     this.#destroyed = true;
+    this.#clearProfile();
     this.#scopeEpoch += 1;
     this.#routeHydrationEpoch += 1;
     this.#routeHydrating = false;
@@ -1756,6 +1774,7 @@ export class LiveMap {
   #setSelectedNode(nodeID: string | null, label = ''): void {
     if (this.#selectedNodeID === nodeID && (!nodeID || !label || label === this.#selectedNodeLabel)) return;
     this.#clearRouteInspection();
+    this.#clearProfile();
     this.#selectedNodeID = nodeID;
     this.#selectedNodeLabel = nodeID ? label : '';
     this.container.dataset.selectedNodeId = nodeID ?? '';
@@ -1984,6 +2003,7 @@ export class LiveMap {
       mobile,
       onClose: () => this.#clearNodeSelection(),
       onSelectNeighbor: (nodeID) => this.selectNodeByID(nodeID, true),
+      onProfile: (id) => this.#inspectProfile(id),
     });
     if (this.#scopeSettings.enabled) {
       const evidence = scopeInspector(document, this.#scopeNodes.get(model.node.id), this.#scopeSnapshot, this.#scopeSettings);
@@ -1998,6 +2018,24 @@ export class LiveMap {
         content.insertBefore(note, evidence);
       }
     }
+    const neighbor = model.neighbors.find(row => row.id === this.#profileNeighbor);
+    const other = neighbor && this.#nodesByID.get(neighbor.id);
+    if (other) {
+      this.#profile = LinkProfile.attach(this.#profile, content, model.node, other, point => {
+        if (!point) {
+          this.#cursor?.remove();
+          this.#cursor = undefined;
+          return;
+        }
+        if (!this.#cursor) {
+          const element = document.createElement('div');
+          element.className = 'profile-cursor';
+          element.setAttribute('aria-hidden', 'true');
+          this.#cursor = new maplibregl.Marker({ element }).setLngLat([point[0], point[1]]).addTo(this.map);
+        }
+        this.#cursor.setLngLat([((point[0] + 540) % 360) - 180, point[1]]);
+      });
+    } else this.#clearProfile();
     if (mobile) {
       this.#closePopup(false);
       replaceInspector(this.#inspectorSheet, content);
@@ -2405,6 +2443,14 @@ export function isPointInSafeArea(
     && point.x <= viewport.width - marginX
     && point.y >= marginY
     && point.y <= viewport.height - marginY;
+}
+
+// Short corrections settle promptly. A longer transition still leaves over
+// eight seconds to inspect a subject within the existing ten-second dwell.
+export function followMoveDuration(pixels: number, diagonal: number, reduced: boolean): number {
+  if (reduced) return 0;
+  const screens = Number.isFinite(pixels) ? Math.max(0, pixels) / Math.max(1, diagonal) : 1;
+  return Math.round(580 + 1120 * Math.min(1, Math.sqrt(screens / 1.5)));
 }
 
 export function canMoveLiveFollow(

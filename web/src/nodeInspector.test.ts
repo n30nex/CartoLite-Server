@@ -45,6 +45,13 @@ describe('node inspector model', () => {
 });
 
 describe('node finder', () => {
+  it('filters before ranking and accepts a blank search only with an active filter', () => {
+    const nodes = [node('a','Alpha'), node('b','Alphabet'), node('c','Alpha north')];
+    expect(searchNodes(nodes, '', 1)).toEqual([]);
+    for (const query of ['', 'Alpha']) {
+      expect(searchNodes(nodes, query, 1, n => n.id === 'b').map(r => r.node.id)).toEqual(['b']);
+    }
+  });
   it('keeps the strongest matches when exact labels arrive after the result limit', () => {
     const nodes = Array.from({ length: 500 }, (_, i) => node(String(i), 'North ' + i, now + i));
     nodes.push(node('exact', 'North', now - 5000), node('near', 'Near North', now + 900));

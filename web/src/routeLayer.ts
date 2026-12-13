@@ -31,6 +31,8 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
   #map?: MapLibreMap;
   #gl?: GL;
   #resources?: Resources;
+  #solid?: Resources;
+  #solidFailed = false;
   #routes: readonly Feature<LineString>[] = [];
   #hitPaths: HitPath[] = [];
   #vertexCount = 0;
@@ -73,19 +75,34 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
   onAdd(map: MapLibreMap, gl: GL): void {
     this.#map = map;
     this.#gl = gl;
-    const program = createProgram(gl);
+    this.#resources = this.#program(gl, false);
+    this.#solidFailed = false;
+    this.#addListeners(map);
+  }
+  #program(gl: GL, solid: boolean): Resources {
+    const program = createProgram(gl, solid);
     const uniforms: Record<string, WebGLUniformLocation> = {};
-    for (const name of ['matrix', 'viewport', 'width', 'glow', 'opacity', 'maximum_band', 'pattern', 'casing', 'outline', 'simple']) {
+    const names = ['matrix', 'viewport', 'width', 'opacity', 'maximum_band'];
+    if (!solid) names.push('glow', 'pattern', 'casing', 'outline', 'simple');
+    for (const name of names) {
       const location = gl.getUniformLocation(program, `u_${name}`);
-      if (location === null) throw new Error(`Missing route uniform: ${name}`);
+      if (location === null) {
+        gl.deleteProgram(program);
+        throw new Error(`Missing route uniform: ${name}`);
+      }
       uniforms[name] = location;
     }
     const attributes = ['from', 'to', 'corner', 'color', 'alpha', 'band'].map((name) => {
       const location = gl.getAttribLocation(program, `a_${name}`);
-      if (location < 0) throw new Error(`Missing route attribute: ${name}`);
+      if (location < 0) {
+        gl.deleteProgram(program);
+        throw new Error(`Missing route attribute: ${name}`);
+      }
       return location;
     });
-    this.#resources = { program, uniforms, attributes };
+    return { program, uniforms, attributes };
+  }
+  #addListeners(map: MapLibreMap): void {
     map.on('movestart', this.#beginMotion);
     map.on('moveend', this.#resumeDetail);
     map.on('move', this.#cameraChanged);
@@ -107,6 +124,8 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     this.#clearBuffers();
     if (this.#resources) gl.deleteProgram(this.#resources.program);
     this.#resources = undefined;
+    if (this.#solid) gl.deleteProgram(this.#solid.program);
+    this.#solid = undefined;
     this.#cancelBuild();
     this.#map = undefined;
     this.#gl = undefined;
@@ -180,8 +199,9 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
         return;
       }
     } else {
-      // Complete the compositor handoff on flat views and when hiding routes.
-      this.#map?.once('render',this.#settleVisibility);
+      // The next render already displays every completed solid stroke.
+      // A yielded build schedules its own commit frame.
+      if (!visible || this.#routes.length <= 2000) this.#map?.once('render',this.#settleVisibility);
     }
     this.#map?.triggerRepaint();
   }
@@ -438,13 +458,20 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
       if (this.#prepared || this.#dirty) this.#map.triggerRepaint();
     }
     if (!this.#vertexCount) return;
-    const { program, uniforms, attributes } = this.#resources;
     const settings = displayPreferences();
     const terminal = document.documentElement.hasAttribute('data-terminal');
     // Preserve every core stroke and pattern; omit decorative passes when a
     // dense close view carries as much geometry as a regional overview.
     const denseOverview = (this.#routes.length > 2000 && (this.#map.getZoom() < 11 || this.#vertexCount > 12000))
       || (this.#bufferTerrain && this.#moving && settings.quality !== 'high');
+    // On a dense solid network, clip old segments once per vertex. The
+    // fragment shader just blends colour, avoiding millions of discard,
+    // pattern and halo tests. Reuse the exact same geometry and width.
+    const solid = denseOverview && settings.pattern === 'solid';
+    if (solid && !this.#solid && !this.#solidFailed) {
+      try { this.#solid = this.#program(gl, true); } catch { this.#solidFailed = true; }
+    }
+    const { program, uniforms, attributes } = solid && this.#solid ? this.#solid : this.#resources;
     const depth = gl.isEnabled(gl.DEPTH_TEST);
     const cull = gl.isEnabled(gl.CULL_FACE);
     const depthMask = gl.getParameter(gl.DEPTH_WRITEMASK) as boolean;
@@ -462,15 +489,17 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     gl.uniformMatrix4fv(uniforms.matrix!, false, this.#hitMatrix);
     gl.uniform2f(uniforms.viewport!, Math.max(1, this.#map.getCanvas().clientWidth), Math.max(1, this.#map.getCanvas().clientHeight));
     gl.uniform1f(uniforms.width!, settings.width * (terminal ? 1.2 : 1));
-    gl.uniform1f(uniforms.glow!, denseOverview ? 0 : settings.glow * clamp((this.#map.getZoom() - 3) / 7, 0.15, 1));
-    gl.uniform1f(uniforms.outline!, denseOverview ? 0 : 1);
-    gl.uniform1f(uniforms.simple!, denseOverview ? 1 : 0);
+    if (!solid || !this.#solid) {
+      gl.uniform1f(uniforms.glow!, denseOverview ? 0 : settings.glow * clamp((this.#map.getZoom() - 3) / 7, 0.15, 1));
+      gl.uniform1f(uniforms.outline!, denseOverview ? 0 : 1);
+      gl.uniform1f(uniforms.simple!, denseOverview ? 1 : 0);
+      gl.uniform1f(uniforms.pattern!, settings.pattern === 'dashed' ? 1 : settings.pattern === 'dotted' ? 2 : 0);
+      gl.uniform3fv(uniforms.casing!, parseColor(displayColor('#061216',this.#lightBackground)));
+    }
     // Character conversion needs a clear foreground signal; keep the same
     // routes/patterns and the user's opacity control, without density dimming.
     gl.uniform1f(uniforms.opacity!, Math.min(1,this.#opacity * (terminal ? 1.35 : settings.detail === 'auto' ? clamp(1 - Math.log2(1 + this.#routes.length / 150) * .1, .38, .9) : 1)));
     gl.uniform1f(uniforms.maximum_band!, this.#maximumBand);
-    gl.uniform1f(uniforms.pattern!, settings.pattern === 'dashed' ? 1 : settings.pattern === 'dotted' ? 2 : 0);
-    gl.uniform3fv(uniforms.casing!, parseColor(displayColor('#061216',this.#lightBackground)));
     for (const chunk of this.#buffers) {
       gl.bindBuffer(gl.ARRAY_BUFFER, chunk.buffer);
       let offset = 0;
@@ -570,18 +599,27 @@ export function historicalRouteVertices(routes: readonly Feature<LineString>[]):
   return strokeVertices(segments);
 }
 
-function createProgram(gl: GL): WebGLProgram {
+function createProgram(gl: GL, solid: boolean): WebGLProgram {
   const vertex = compileShader(gl, gl.VERTEX_SHADER, `
     precision highp float;
+    ${solid ? '#define DENSE_SOLID' : ''}
+    uniform float u_maximum_band;
     uniform mat4 u_matrix; uniform vec2 u_viewport; uniform float u_width; uniform float u_glow; uniform float u_outline; uniform float u_simple;
     attribute vec3 a_from; attribute vec3 a_to; attribute vec2 a_corner;
     attribute vec3 a_color; attribute float a_alpha; attribute float a_band;
     varying vec3 v_color; varying float v_alpha; varying float v_band; varying vec2 v_local; varying float v_length;
     void main() {
       vec4 a = u_matrix * vec4(a_from, 1.0); vec4 b = u_matrix * vec4(a_to, 1.0);
+      if (a_band > u_maximum_band + 0.1 || a.w < 0.001 || b.w < 0.001 || a_alpha <= 0.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+      }
       vec2 delta = (b.xy / b.w - a.xy / a.w) * u_viewport * 0.5;
       float len = max(0.001, length(delta)); vec2 direction = delta / len;
-      float extent = u_width * 0.5 + (u_simple > 0.5 ? 0.0 : max(0.55, u_outline) + u_glow * 5.0);
+      float extent = u_width * 0.5;
+      #ifndef DENSE_SOLID
+        if (u_simple <= 0.5) extent += max(0.55, u_outline) + u_glow * 5.0;
+      #endif
       vec4 point = mix(a, b, a_corner.x);
       vec2 shift = (direction * (a_corner.x * 2.0 - 1.0) + vec2(-direction.y, direction.x) * a_corner.y) * extent;
       point.xy += shift * 2.0 / u_viewport * point.w;
@@ -590,7 +628,13 @@ function createProgram(gl: GL): WebGLProgram {
       v_length = len; v_color = a_color; v_alpha = a_alpha * step(0.001, a.w) * step(0.001, b.w); v_band = a_band;
     }
   `);
-  const fragment = compileShader(gl, gl.FRAGMENT_SHADER, `
+  const fragment = compileShader(gl, gl.FRAGMENT_SHADER, solid ? `
+    precision highp float;
+    uniform float u_opacity;
+    varying vec3 v_color;
+    varying float v_alpha;
+    void main() { gl_FragColor = vec4(v_color, v_alpha * u_opacity); }
+  ` : `
     precision highp float;
     uniform float u_width; uniform float u_glow; uniform float u_opacity; uniform float u_maximum_band; uniform float u_pattern;
     uniform vec3 u_casing; uniform float u_outline; uniform float u_simple;

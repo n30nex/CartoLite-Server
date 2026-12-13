@@ -1,3 +1,6 @@
+import { favourites } from './favourites';
+import { trafficNow } from './clock';
+import type { NodeV2 } from './types';
 import { relativeTime, roleLabel, type NodeSearchResult } from './nodeInspector';
 
 export function wireNodeSearch(options: {
@@ -5,7 +8,8 @@ export function wireNodeSearch(options: {
   results: HTMLElement;
   metrics: HTMLElement;
   ready?: () => boolean;
-  search: (query: string) => NodeSearchResult[];
+  viewport?: () => (node: NodeV2) => boolean;
+  search: (query: string, accept?: (node: NodeV2) => boolean) => NodeSearchResult[];
   select: (nodeID: string) => void;
   dismiss: () => void;
 }): () => void {
@@ -24,15 +28,49 @@ export function wireNodeSearch(options: {
   input.setAttribute('aria-describedby', hint.id);
   results.before(hint);
 
+  const filters = document.createElement('details');
+  filters.className = 'find-filters';
+  const summary = document.createElement('summary');
+  summary.textContent = 'Filter nodes';
+  const role = document.createElement('select');
+  role.setAttribute('aria-label', 'Node type');
+  role.add(new Option('All types', ''));
+  for (const kind of ['repeater', 'companion', 'room_server', 'sensor', 'unknown'] as const) {
+    role.add(new Option(roleLabel(kind), kind));
+  }
+  const scope = document.createElement('select');
+  scope.setAttribute('aria-label', 'Find within');
+  scope.add(new Option('Everywhere', ''));
+  scope.add(new Option('★ Favourites', 'star'));
+  scope.add(new Option('In view', 'view'));
+  scope.add(new Option('Heard in 24h', 'recent'));
+  scope.add(new Option('Observers', 'observers'));
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.textContent = 'Clear filters';
+  filters.append(summary, scope, role, reset);
+  if (options.viewport) hint.before(filters);
   const render = (): void => {
+    const activeFilters = Boolean(role.value || scope.value);
+    const caption = ['Filter nodes', scope.value && scope.selectedOptions[0]?.text, role.value && role.selectedOptions[0]?.text].filter(Boolean).join(' · ');
+    if (summary.textContent !== caption) summary.textContent = caption;
+    const saved = scope.value === 'star' ? favourites() : undefined;
+    const visible = scope.value === 'view' ? options.viewport?.() : undefined;
+    const cutoff = trafficNow() - 86_400_000;
+    const accept = (node: NodeV2): boolean => (
+      (!role.value || role.value === node.role) && (!saved || saved.has(node.id))
+      && (scope.value !== 'recent' || node.lastSeen >= cutoff)
+      && (scope.value !== 'observers' || node.observer)
+      && (!visible || visible(node))
+    );
     const started = performance.now();
-    const hasQuery = Boolean(input.value.trim());
+    const hasQuery = activeFilters || Boolean(input.value.trim());
     const waiting = options.ready?.() === false;
-    const matches = hasQuery && !waiting ? options.search(input.value) : [];
+    const matches = hasQuery && !waiting ? options.search(input.value, activeFilters ? accept : undefined) : [];
     if (hint.hidden !== hasQuery) hint.hidden = hasQuery;
     if (input.getAttribute('aria-expanded') !== String(matches.length > 0)) input.setAttribute('aria-expanded', String(matches.length > 0));
     const rows = matches.map(({ node }) => [node.id, node.label, `${roleLabel(node.role)} · ${relativeTime(node.lastSeen)}`]);
-    const signature = JSON.stringify([input.value, waiting, rows]);
+    const signature = JSON.stringify([input.value, caption, waiting, rows]);
     if (signature === previousResults) {
       const active = results.querySelector<HTMLElement>('[aria-selected="true"]');
       if (active) input.setAttribute('aria-activedescendant', active.id);
@@ -45,9 +83,11 @@ export function wireNodeSearch(options: {
     previousQuery = input.value; previousResults = signature;
     input.removeAttribute('aria-activedescendant');
     results.replaceChildren();
-    if (input.value.trim() && matches.length === 0) {
+    if (hasQuery && matches.length === 0) {
       const empty = document.createElement('p');
-      empty.textContent = waiting ? 'Loading nodes…' : 'No matching public labels. Try a shorter name.';
+      empty.textContent = waiting ? 'Loading nodes…'
+        : saved?.size === 0 ? 'Open a node and tap ☆ to save it here.'
+        : activeFilters ? 'No matching nodes. Try clearing a filter.' : 'No matching public labels. Try a shorter name.';
       results.append(empty);
     }
     for (const [index, { node }] of matches.entries()) {
@@ -66,7 +106,7 @@ export function wireNodeSearch(options: {
       const needle = input.value.trim().toLocaleLowerCase();
       const folded = node.label.toLocaleLowerCase();
       const offset = folded.indexOf(needle);
-      if (offset >= 0) {
+      if (needle && offset >= 0) {
         // Locale folding can expand a code point. Map the match back to the
         // original string so both the highlighted text and its offsets survive.
         let start = offset, end = offset + needle.length;
@@ -94,6 +134,11 @@ export function wireNodeSearch(options: {
     options.metrics.dataset.nodeSearchApplyMs = (performance.now() - started).toFixed(1);
   };
 
+  filters.addEventListener('change', render);
+  reset.addEventListener('click', () => {
+    role.value = ''; scope.value = ''; filters.open = false;
+    render(); input.focus();
+  });
   input.addEventListener('input', render);
   input.addEventListener('keydown', (event) => {
     if (event.isComposing) return;

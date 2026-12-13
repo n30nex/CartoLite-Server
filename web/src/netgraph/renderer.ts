@@ -1,3 +1,4 @@
+import { showLinkProgress } from '../linkProfile';
 import { trafficNow } from '../clock';
 import { arrangeRegions, loadRegionLayout, regionComponents, regionOffsetLimit, saveRegionLayout } from './regionLayout';
 import { followViewport } from '../cinematicChrome';
@@ -450,6 +451,8 @@ export class NetgraphRenderer implements ViewportProjector {
     this.#viewChanged();
   }
   #residueMS(): number { return this.#regionLayout.routes ? residueLifetime() : 1800; }
+
+  inView(id: string): boolean { return this.#pointVisible(this.#screenPoint(id), 0); }
 
   *connectedNodes(): IterableIterator<NodeV2> {
     for (const id of this.#layout.connectedNodeIDs) {
@@ -1294,11 +1297,10 @@ export class NetgraphRenderer implements ViewportProjector {
       const style = residueStyle(age * 45_000 / Math.max(1, this.#residueMS()));
       context.beginPath();
       this.#appendPath(context, path);
-      context.strokeStyle = colorWithAlpha(residue.color, style.bloomOpacity * displayPreferences().glow);
+      const crowd = displayPreferences().detail === 'auto' ? Math.min(1, 24 / Math.max(1, this.#residue.length)) : 1;
+      context.strokeStyle = colorWithAlpha(residue.color, style.bloomOpacity * displayPreferences().glow * crowd);
       context.lineWidth = style.bloomWidth;
       context.stroke();
-      context.beginPath();
-      this.#appendPath(context, path);
       context.strokeStyle = colorWithAlpha(residue.color, style.coreOpacity);
       context.lineWidth = style.coreWidth;
       context.stroke();
@@ -1337,6 +1339,7 @@ export class NetgraphRenderer implements ViewportProjector {
     const path = this.#routePath(segment.from.id, segment.to.id);
     if (!this.#pathVisible(path, 24)) return;
     const progress = easeInOut(motion.localProgress);
+    showLinkProgress(segment, progress, active.color);
     const head = graphPathPoint(path, progress);
     if (!this.#pointVisible(head, 100)) return;
     const emphasis = active.packet.segments.some((hop) => hop.from.id === this.#selectedNodeID || hop.to.id === this.#selectedNodeID || hop.routeId === this.#selectedRouteID) ? 1.3 : 1;
@@ -1397,7 +1400,18 @@ export class NetgraphRenderer implements ViewportProjector {
 
   #drawHandoff(context: CanvasRenderingContext2D, point: SurfacePoint, color: string, progress: number): void {
     if (!this.#pointVisible(point, 28)) return;
-    if (this.#tilt === 0 && this.#gpu.batch.disc(point, 5 + progress * 10, color, (1-progress)*.8, 2)) return;
+    const pulse = Math.sin(progress * Math.PI);
+    const bright = this.#qualityMode() !== 'low' && effectStrength() > .75;
+    if (this.#tilt === 0 && this.#gpu.batch.disc(point, 5 + progress * 10, color, (1-progress)*.8, 2)) {
+      if (bright) this.#gpu.batch.disc(point, 3 + pulse * 2, color, pulse * .88);
+      return;
+    }
+    if (bright) {
+      context.beginPath();
+      context.arc(point.x, point.y, 3 + pulse * 2, 0, Math.PI * 2);
+      context.fillStyle = colorWithAlpha(color, pulse * .88);
+      context.fill();
+    }
     context.beginPath();
     surfaceArc(context, point, 5 + progress * 10);
     context.strokeStyle = colorWithAlpha(color, (1 - progress) * 0.8);
@@ -1408,7 +1422,10 @@ export class NetgraphRenderer implements ViewportProjector {
   #drawDestination(context: CanvasRenderingContext2D, point: SurfacePoint, color: string, progress: number): void {
     if (!this.#pointVisible(point, 28)) return;
     const opacity = Math.sin(Math.PI * clamp(progress, 0, 1));
-    if (this.#tilt === 0 && this.#gpu.batch.disc(point, 7 + progress * 14, color, opacity*.8, 2)) return;
+    if (this.#tilt === 0 && this.#gpu.batch.disc(point, 7 + progress * 14, color, opacity*.8, 2)) {
+      if (this.#qualityMode() !== 'low' && effectStrength() > .75) this.#gpu.batch.disc(point, 3.5, color, opacity * .92);
+      return;
+    }
     context.beginPath();
     surfaceArc(context, point, 7 + progress * 14);
     context.fillStyle = colorWithAlpha(color, opacity * 0.18);

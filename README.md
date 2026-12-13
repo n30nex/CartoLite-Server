@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
 
-[What changed in 0.14.3](docs/releases/0.14.3.md) · Press **/** to find a node. Use the view menu to explore the other live scenes.
+[What changed in 0.15.0](docs/releases/0.15.0.md) · Press **/** to find a node. Use the view menu to explore the other live scenes.
 
 # CartoLite Server
 
@@ -40,6 +40,8 @@ docker compose pull
 docker compose up -d --no-build
 curl --fail http://127.0.0.1:8080/readyz
 ```
+
+If the feed stays offline, run `docker compose exec -T cartolite /cartolite doctor`. It checks a separate 20-second subscription and prints only counts and guidance. [Diagnose MQTT or customize this installation](docs/deployment.md).
 
 Open [Map](http://localhost:8080/) or [Netgraph](http://localhost:8080/netgraph/). Use `curl.exe` in Windows PowerShell. **Upgrading?** Keep your existing `.env` and data volume; follow [upgrades and rollback](docs/deployment.md#upgrades) instead of overwriting them.
 

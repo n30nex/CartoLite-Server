@@ -98,3 +98,17 @@ button,select,input { font:inherit; }
 :root .view-help :is(p,dd,dt,h1,h2) { color:var(--ink); }
 :root .view-help > header { position:sticky; top:0; z-index:2; background:var(--panel-solid); padding:8px 0; }
 :root .view-help .about-close { position:static; flex:none; }
+
+.scene-bookmarks,.viewing-modes { color:var(--ink-strong); min-width:0; font-size:12px; }
+:is(.scene-bookmarks,.viewing-modes) summary { cursor:pointer; padding:13px 0; font-weight:650; }
+:is(.scene-bookmarks,.viewing-modes) p { margin:0 0 8px; color:var(--muted); line-height:1.45; }
+.scene-bookmarks div { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; margin-bottom:6px; }
+.scene-bookmarks :is(input,button) { min-width:0; min-height:44px; padding:6px 10px; border:1px solid var(--panel-border); border-radius:var(--radius-control); background:var(--field-bg); color:var(--ink-strong); overflow-wrap:anywhere; }
+.scene-bookmarks section button:first-child { text-align:left; }
+.scene-bookmarks section button:last-child { width:44px; font-size:18px; }
+.viewing-modes label { display:flex; align-items:center; justify-content:flex-start; min-height:44px; gap:8px; }
+.viewing-modes input[type=checkbox] { width:18px; height:18px; min-width:18px; accent-color:var(--focus-ring); }
+:root[data-text-size=large] :is(.scene-bookmarks,.viewing-modes) { font-size:15px; }
+html:root[data-cinematic][data-wall-idle] .controls:not(:focus-within) { opacity:0; pointer-events:none; }
+html:root[data-cinematic][data-wall-idle] .controls:focus-within:not(:has(:focus-visible)) { opacity:0; pointer-events:none; }
+html:root[data-wall-display][data-motion=full] .controls { transition:opacity .3s; }

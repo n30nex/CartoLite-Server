@@ -2,7 +2,7 @@ name: cartolite-server
 
 services:
   cartolite:
-    image: ${CARTOLITE_IMAGE:-ghcr.io/n30nex/cartolite-server:0.14.3}
+    image: ${CARTOLITE_IMAGE:-ghcr.io/n30nex/cartolite-server:0.15.0}
     restart: unless-stopped
     ports:
       - "${CARTOLITE_BIND_ADDR:-127.0.0.1}:${CARTOLITE_PORT:-8080}:8080"
@@ -20,6 +20,8 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       BASEMAP_PROVIDER: openfreemap
       EXTRA_PAGES: ${EXTRA_PAGES:-}
+      PUBLIC_INSTANCE_NAME: ${PUBLIC_INSTANCE_NAME:-}
+      PUBLIC_MAP_HOME: ${PUBLIC_MAP_HOME:-}
     volumes:
       - cartolite-data:/data
     read_only: true

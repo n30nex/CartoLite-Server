@@ -76,7 +76,7 @@ jq --arg image "$image" --arg previous "$previous_image" '{revision:.status.gitS
 for page in terminal chronoscope firehose; do
   test "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:39479/$page/")" = 404
 done
-printf '\nEXTRA_PAGES=terminal,firehose\n' >> "$scratch/install.env"
+printf '\nEXTRA_PAGES=terminal,firehose\nPUBLIC_INSTANCE_NAME=Coast & Harbour\nPUBLIC_MAP_HOME=179.5,-20,8\n' >> "$scratch/install.env"
 "${compose[@]}" up -d --no-build --force-recreate
 wait_ready
 curl --fail --silent http://127.0.0.1:39479/api/config | jq -e '.pages == ["map","netgraph","terminal","firehose"]' >/dev/null
@@ -84,6 +84,9 @@ for page in terminal firehose; do
   curl --fail --silent "http://127.0.0.1:39479/$page/" | grep 'data-extra-pages="terminal,firehose"' >/dev/null
 done
 test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:39479/chronoscope/index.html)" = 404
+curl -fsS http://127.0.0.1:39479/ > "$scratch/landing.html"
+grep -Fq 'data-instance-name="Coast &amp; Harbour"' "$scratch/landing.html"
+grep -Fq 'data-map-home="179.5,-20,8"' "$scratch/landing.html"
 # Selection survives an ordinary restart and never rewrites the checkpoint.
 "${compose[@]}" restart cartolite
 wait_ready
@@ -98,4 +101,17 @@ for page in terminal chronoscope firehose; do
 done
 jq '. + {optionalPagesVerified:true}' "$output/verification.json" > "$scratch/verification.json"
 cp "$scratch/verification.json" "$output/verification.json"
+# A separate clean session must neither evict the server nor expose messages.
+"${compose[@]}" exec -T cartolite /cartolite doctor > "$scratch/doctor.txt" &
+doctor_pid=$!
+for _ in $(seq 1 3); do
+  sleep 1
+  bash scripts/publish-fixture.sh "$broker" testdata/synthetic-live.ndjson
+done
+wait "$doctor_pid"
+grep -q 'Recent packets and position data received' "$scratch/doctor.txt"
+grep -q 'Connected true | Subscribed true' "$scratch/doctor.txt"
+if grep -Eq 'meshcore/|[0-9A-Fa-f]{16,}' "$scratch/doctor.txt"; then exit 1; fi
+wait_ready
+echo 'MQTT diagnostic verified with synthetic traffic.'
 echo 'Compose install, checkpoint-preserving upgrade and optional pages passed.'

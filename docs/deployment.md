@@ -1,5 +1,19 @@
 # Deployment
 
+## Optional public presentation
+
+Set `PUBLIC_INSTANCE_NAME` to a short display name (up to 32 characters) and `PUBLIC_MAP_HOME` to longitude, latitude and zoom, for example `151.2,-33.87,9`. Apply with `docker compose up -d --no-build`. These fields appear in the public HTML. Never put private information in them. Blank values retain CartoLite branding and automatic framing. A saved camera takes precedence on a return visit. Home goes to the operator view. This camera does not filter traffic. Use `REGION_ALLOWLIST` to limit ingestion.
+
+## Is the feed connected?
+
+CartoLite subscribes to an existing MQTT broker. Your observers publish to that broker. The CartoLite container needs outbound connectivity and permission to read the configured topic. Keep your broker private.
+
+1. Configure the broker URL and subscription in `.env`. For a broker on the same Docker network, use its service name, for example `tcp://mosquitto:1883`. Inside a container, `localhost` refers to the container itself. A broker running directly on the host needs an address reachable from the container.
+2. Start with `MQTT_TOPIC=meshcore/#` and an empty `REGION_ALLOWLIST` if your feed permits all regions. Use exact region labels for a restricted deployment. Apply changes with `docker compose up -d --no-build`.
+3. Run `docker compose exec -T cartolite /cartolite doctor` during activity. For an instance that cannot stay up, run `docker compose run --rm --no-deps cartolite doctor`. The diagnostic opens a temporary clean session with a different client ID for up to 20 seconds. It does not publish, open a web port, write a checkpoint or display message contents. Brokers that restrict client IDs may reject this separate connection. Shared subscriptions are excluded to avoid diverting traffic.
+4. Exit 0 means recent packets and position data arrived. Exit 1 points to configuration, connection, subscription or filtering problems. Exit 2 means the sample was quiet or incomplete. A successful subscription can still yield no data when the broker silently filters deliveries. Confirm observers publish to the expected region and the packets subtopic. Wait for a positioned advert or status and retry.
+5. Check `docker compose logs --tail 50 cartolite` locally and check `/readyz` for the running service. Never share your environment file, identities or raw logs.
+
 ## Install the published image
 
 Docker Engine and Compose v2 are required. Published images support `linux/amd64` and `linux/arm64`, including 64-bit Raspberry Pi hosts. No Node, Go, source build or map-provider account is required.
