@@ -84,6 +84,15 @@ export function terminalGraphics(map: LibreMap, config: () => { columns: number;
   let framebuffer: WebGLFramebuffer | null = null, vao: WebGLVertexArrayObject | null = null;
   let locations: Record<string, WebGLUniformLocation | null>[] = [], width = 0, height = 0, columns = 0, rows = 0, disposed = false, lastLabels = 0;
   let uploadedPalette: Float32Array | undefined;
+  let settleFrame = 0;
+  // WebKit may finish the final tile and first shader link in the same frame.
+  // Render once after the map settles, outside the current compositor pass.
+  function recapture() {
+    settleFrame = requestAnimationFrame(() => {
+      settleFrame = 0;
+      if (!disposed && enabled() && map.getLayer(layer.id)) map.triggerRepaint();
+    });
+  }
   const metrics = map.getContainer().dataset;
   let atlasFont = '';
   let parallel: KHR_parallel_shader_compile | null = null, compileStarted = 0;
@@ -94,6 +103,9 @@ export function terminalGraphics(map: LibreMap, config: () => { columns: number;
       for (const s of shaders) gl.deleteShader(s);
       gl.deleteFramebuffer(framebuffer); gl.deleteVertexArray(vao);
     }
+    map.off('idle', recapture);
+    cancelAnimationFrame(settleFrame);
+    settleFrame = 0;
     uploadedPalette = undefined;
     programs = []; textures = []; shaders = []; locations = []; framebuffer = vao = null;
     width = height = columns = rows = 0; atlasFont='';
@@ -192,9 +204,7 @@ export function terminalGraphics(map: LibreMap, config: () => { columns: number;
         g.drawArrays(g.TRIANGLES,0,3);
         if (metrics.terminalRenderer !== 'webgl2') {
           metrics.terminalRenderer = 'webgl2';
-          // A single follow-up frame also covers tiles which completed while
-          // the first conversion shader was linking on a stationary map.
-          map.triggerRepaint();
+          map.once('idle', recapture);
         }
         metrics.terminalGridCells=String(columns*rows);
         metrics.terminalDrawing=String(options.mode);metrics.terminalBrightness=String(options.brightness);

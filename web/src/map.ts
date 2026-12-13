@@ -1854,7 +1854,6 @@ export class LiveMap {
     const to = this.#nodesByID.get(route.toId);
     if (!from || !to) return false;
     this.#routeInspectionPinned = pin;
-    if (pin) this.#inspectProfile(from.id === this.#selectedNodeID ? to.id : from.id);
     this.#setHoveredRoute(route.id);
     this.#presentTooltip(
       event,
