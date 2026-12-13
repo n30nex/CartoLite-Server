@@ -116,6 +116,15 @@ html:root[data-cinematic] .director-enabled:not([data-follow-inspect="true"]) .n
    top:var(--find-top); right:calc(var(--find-edge) + 44px);
  }
  html:root[data-mobile-dock=true] #app:has(#node-inspector-sheet:not([hidden])) #legend-toggle { display:none; }
+ /* Keep the packet key together instead of letting the card mask half of it. */
+ html:root[data-mobile-dock=true] #app:has(#follow-card:not([hidden])) #route-legend {
+   left:max(12px,env(safe-area-inset-left)); right:auto; top:max(68px,calc(env(safe-area-inset-top) + 64px)); bottom:auto;
+ }
+ html:root[data-mobile-dock=true][data-terminal] #app:has(#follow-card:not([hidden])) #route-legend { top:max(104px,calc(env(safe-area-inset-top) + 100px)); }
+ html:root[data-mobile-dock=true] #app:has(#node-inspector-sheet:not([hidden])) #route-legend { visibility:hidden; }
+}
+@media(max-width:520px) and (orientation:landscape) {
+ html:root[data-mobile-dock=true] #app:has(#follow-card:not([hidden])) #route-legend { visibility:hidden; }
 }
 html:root[data-cinematic] .maplibregl-ctrl-attrib-button::before { content:'\00a9'; }
 
