@@ -170,6 +170,13 @@ test.describe('UI audit', () => {
         await page.keyboard.press('Escape');
         await expect(card).toBeVisible();
       }
+      if (path !== '/netgraph/') {
+        await expect.poll(() => page.locator('.maplibregl-ctrl-attrib-button').evaluate(button => {
+          const box = button.getBoundingClientRect();
+          const follow = document.getElementById('follow-card')!.getBoundingClientRect();
+          return box.left >= follow.right + 4 && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        })).toBe(true);
+      }
       await page.screenshot({ path: info.outputPath(large ? 'follow-short-landscape-large.png' : 'follow-short-landscape.png') });
       const visible = await card.evaluate(card => {
         const box = card.getBoundingClientRect();
