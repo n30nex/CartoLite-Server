@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
 
-[What changed in 0.15.3](docs/releases/0.15.3.md) · Press **/** to find a node. Use the view menu to explore the other live scenes.
+[What changed in 0.16.0](docs/releases/0.16.0.md) · Press **/** to find a node. Use the view menu to explore the other live scenes.
 
 # CartoLite Server
 

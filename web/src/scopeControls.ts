@@ -1,3 +1,4 @@
+import { LANGUAGE_EVENT, t } from './language';
 import { browserStorage } from './browserStorage';
 import { DISPLAY_EVENT } from './displayPreferences';
 import { relativeTime } from './nodeInspector';
@@ -25,7 +26,27 @@ export function mountScopeControls(view: LiveMap): void {
   let failure=false;
   let timer: number | undefined;
   const panel=element(document,'section'); panel.className='scope-controls';
-  panel.innerHTML='<button type="button" class="control-button scope-toggle" aria-pressed="false">◉ Repeater scopes</button><div class="scope-options" hidden><label>Evidence window<select aria-label="Scope evidence window"><option value="1">1h</option><option value="6">6h</option><option value="24">24h</option></select></label><label>Focus mode<select aria-label="Scope focus mode"><option value="highlight">Highlight</option><option value="isolate">Isolate repeaters</option></select></label><div class="scope-actions"><button type="button" class="scope-clear">Show all</button><button type="button" class="scope-share">Copy scope link</button></div><p class="layer-hint">Color shows the largest observed repeat-report count. Reported settings and heard traffic show membership, not forwarding. Connections and live packets keep their original meaning.</p><p class="scope-status" role="status"></p></div>';
+  panel.innerHTML=`<button type="button" class="control-button scope-toggle" aria-pressed="false" aria-label="Repeater scopes"><span>Repeater scopes</span><i aria-hidden="true"></i></button>
+    <div class="scope-options" hidden>
+      <div class="scope-choices">
+        <button type="button" class="scope-density" aria-pressed="true"><i aria-hidden="true"></i><span>Scope activity</span></button>
+        <button type="button" class="scope-regions" aria-pressed="false"><i aria-hidden="true"></i><span>Grid regions</span></button>
+      </div>
+      <label>Evidence window<select aria-label="Scope evidence window"><option value="1">1h</option><option value="6">6h</option><option value="24">24h</option></select></label>
+      <label>Focus mode<select aria-label="Scope focus mode"><option value="highlight">Highlight</option><option value="isolate">Isolate repeaters</option></select></label>
+      <div class="scope-actions"><button type="button" class="scope-clear">Show all</button><button type="button" class="scope-share">Copy scope link</button></div>
+      <output class="scope-toast" role="status"></output>
+      <details class="scope-info"><summary>Reading the map</summary>
+        <p>Rings mark membership. Shading follows observed repeat reports. A station can carry several scopes. Ties and unresolved traffic stay neutral.</p>
+        <p>Grid colours group matching stations by Maidenhead square. Numbers count member stations in the whole square.</p><p>These areas cannot predict radio coverage. Reports include the current partial hour and may contain gaps or multiple observations.</p>
+        <p class="scope-status"></p>
+      </details>
+    </div>`;
+  const quick=element(document,'button');
+  quick.type='button'; quick.id='scopes-button'; quick.className='scope-quick glass';
+  quick.setAttribute('aria-controls','scope-legend');
+  quick.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 6Q7 2 12 4T21 10Q23 16 17 19T7 20Q1 19 3 12Z"/><path d="M8 9Q10 6 14 8T17 14Q15 18 10 16T8 9Z"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/></svg><span></span>';
+  if (window.top===window && !location.pathname.startsWith('/fly-3d')) document.getElementById('app')?.append(quick);
   parent.append(panel);
   const toggle=panel.querySelector<HTMLButtonElement>('.scope-toggle')!;
   const options=panel.querySelector<HTMLElement>('.scope-options')!;
@@ -34,6 +55,14 @@ export function mountScopeControls(view: LiveMap): void {
   const clear=panel.querySelector<HTMLButtonElement>('.scope-clear')!;
   const share=panel.querySelector<HTMLButtonElement>('.scope-share')!;
   const status=panel.querySelector<HTMLElement>('.scope-status')!;
+  const toast=panel.querySelector<HTMLElement>('.scope-toast')!;
+  const density=panel.querySelector<HTMLButtonElement>('.scope-density')!;
+  const regions=panel.querySelector<HTMLButtonElement>('.scope-regions')!;
+  let feedback: number | undefined;
+  const notify=(message: string): void=>{
+    window.clearTimeout(feedback); toast.textContent=t(message);
+    feedback=window.setTimeout(()=>{toast.textContent='';},4000);
+  };
   const legend=element(document,'details'); legend.className='region-legend scope-legend'; legend.id='scope-legend';
   const summary=element(document,'summary','Repeater scopes');
   const list=element(document,'div'); list.className='scope-legend-list glass';
@@ -42,36 +71,56 @@ export function mountScopeControls(view: LiveMap): void {
   const renderLegend=(): void=>{
     if (disposed || !settings.enabled) return;
     const rows=view.scopeLegend();
-    summary.textContent=settings.focus ? `Scope: ${scopeLegendLabel(settings.focus)}` : `Scopes in view (${rows.length})`;
+    const selected=rows.find(row=>row.name===settings.focus);
+    summary.textContent=settings.focus ? `${scopeLegendLabel(settings.focus)} · ${selected?.members??0} ${t('in view')}` : `${t('Scopes in view')} (${rows.length})`;
+    quick.title=t('Scopes')+(settings.enabled?' · '+summary.textContent:'');
     // Rebuild only on settled camera/evidence changes, preserving the focused row.
     const active=list.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.scope : undefined;
     let restoredFocus=false;
     list.replaceChildren();
-    const note=element(document,'p',`${settings.hours}h · memberships / repeat reports`); note.className='scope-legend-note'; list.append(note);
-    if (!rows.length) list.append(element(document,'p',snapshot ? 'No scope evidence for nodes in this view.' : 'Collecting scope evidence…'));
+    const note=element(document,'p'); note.className='scope-legend-note';
+    note.append(element(document,'strong',settings.hours+'h · '+t('Scopes')),element(document,'span',t('Nodes')),element(document,'span',t('Reports')));
+    list.append(note);
+    if (settings.focus && !selected) {
+      const reset=element(document,'button',t('Clear focus')); reset.type='button'; reset.className='scope-reset';
+      reset.addEventListener('click',()=>{change({focus:null});summary.focus();}); list.append(reset);
+    }
+    if (!rows.length) list.append(element(document,'p',t(failure?'Scope feed unavailable':snapshot?'No scopes in view':'Collecting scope evidence…')));
+    const peak=rows.reduce((max,row)=>Math.max(max,row.members),1);
     for (const row of rows) {
       const button=element(document,'button'); button.type='button'; button.dataset.scope=row.name;
       button.setAttribute('aria-pressed',String(settings.focus===row.name));
       const swatch=element(document,'i'); swatch.style.backgroundColor=row.color; swatch.setAttribute('aria-hidden','true');
       const name=element(document,'span',scopeLegendLabel(row.name));
-      const counts=element(document,'small',`${row.members.toLocaleString()} / ${row.repeats.toLocaleString()}`);
+      const members=element(document,'small',row.members.toLocaleString());
+      const counts=element(document,'small',row.repeats.toLocaleString());
+      button.style.setProperty('--scope-tint',row.color);
+      button.style.setProperty('--membership',String(row.members/peak));
+      button.setAttribute('aria-label',name.textContent+' · '+t('Nodes')+' '+members.textContent+' · '+t('Reports')+' '+counts.textContent);
       button.title=`${row.members} member nodes; ${row.repeats} observed repeat reports. Select to ${settings.mode}.`;
-      button.append(swatch,name,counts);
+      button.append(swatch,name,members,counts);
       button.addEventListener('click',()=>change({focus:settings.focus===row.name ? null : row.name})); list.append(button);
       if (active===row.name) { button.focus({preventScroll:true}); restoredFocus=true; }
     }
-    list.append(element(document,'p','Neutral: no repeats, a tie, unresolved traffic or a name outside the 64-color palette. One node can belong to several rows.'));
+    list.dataset.window=String(settings.hours);
     if (active && !restoredFocus) summary.focus({preventScroll:true});
   };
 
   const render=(): void=>{
     legendParent.dataset.repeaterScopes=String(settings.enabled);
+    quick.setAttribute('aria-pressed',String(settings.enabled));
+    quick.setAttribute('aria-label',t('Scopes')); quick.querySelector('span')!.textContent=t('Scopes'); quick.title=t('Scopes');
+    density.setAttribute('aria-pressed',String(settings.density!==false));
+    regions.setAttribute('aria-pressed',String(settings.regions===true));
+    if (!settings.enabled) legend.open=false;
     toggle.setAttribute('aria-pressed',String(settings.enabled)); options.hidden=!settings.enabled; legend.hidden=!settings.enabled;
     hours.value=String(settings.hours); mode.value=settings.mode; clear.disabled=!settings.focus;
     view.setScopes(snapshot,settings);
-    const coverage=snapshot ? `Summary as of ${new Date(snapshot.serverTime).toLocaleTimeString()}. Collected since ${new Date(snapshot.since).toLocaleString()}. ${snapshot.connected ? 'Connected' : 'Feed offline'}.` : 'Waiting for the first scope summary.';
-    status.textContent=failure ? 'Scope evidence could not refresh. Showing the last available summary; the live feed continues.' : `${coverage} Windows include the current partial UTC hour. Restarts, feed gaps and limits can leave incomplete coverage.`;
-    if (snapshot?.limitedAt) status.textContent+=' Some evidence exceeded the storage limit.';
+    status.textContent=snapshot ? t('Updated')+' '+new Date(snapshot.serverTime).toLocaleTimeString()+' · '+t('Since')+' '+new Date(snapshot.since).toLocaleString() : t('Collecting scope evidence…');
+    if (snapshot?.limitedAt) status.textContent+=' · '+t('Limited data');
+    quick.dataset.stale=String(Boolean(failure || snapshot && !snapshot.connected));
+    if (failure || snapshot && !snapshot.connected) toast.textContent=t('Scope feed unavailable');
+    else if (toast.textContent===t('Scope feed unavailable')) toast.textContent='';
     renderLegend();
   };
 
@@ -110,14 +159,18 @@ export function mountScopeControls(view: LiveMap): void {
     if (!settings.enabled) { pending?.abort(); pending=undefined; }
     render(); schedule(); if (settings.enabled && (!wasEnabled || !snapshot)) void refresh();
   };
-  toggle.addEventListener('click',()=>change({enabled:!settings.enabled}));
+  const toggleScopes=()=>change({enabled:!settings.enabled});
+  toggle.addEventListener('click',toggleScopes);
+  quick.addEventListener('click',toggleScopes);
+  density.addEventListener('click',()=>change({density:settings.density===false ? undefined : false}));
+  regions.addEventListener('click',()=>change({regions:settings.regions ? undefined : true}));
   hours.addEventListener('change',()=>change({hours:Number(hours.value) as ScopeSettings['hours']}));
   mode.addEventListener('change',()=>change({mode:mode.value as ScopeSettings['mode']}));
   clear.addEventListener('click',()=>change({focus:null}));
   view.onScopeClear=()=>change({focus:null});
   share.addEventListener('click',async()=>{
-    try { await navigator.clipboard.writeText(scopesToURL(new URL(location.href),settings).href); status.textContent='Scope link copied.'; }
-    catch { status.textContent='Copy the current page address to share these scope settings.'; }
+    try { await navigator.clipboard.writeText(scopesToURL(new URL(location.href),settings).href); notify('Scope link copied.'); }
+    catch { notify('Copy the current page address to share these scope settings.'); }
   });
   const popstate=(): void=>change(scopesFromURL(new URL(location.href)),true);
   const storage=(event: StorageEvent): void=>{ if (event.key===SCOPE_STORAGE) { try { change(normalizeScopeSettings(JSON.parse(event.newValue ?? 'null')),true); } catch { /* Keep current view on malformed input. */ } } };
@@ -127,6 +180,7 @@ export function mountScopeControls(view: LiveMap): void {
   legend.addEventListener('keydown',event=>{ if (event.key==='Escape' && legend.open) { event.preventDefault(); event.stopPropagation(); legend.open=false; summary.focus(); } });
   const dispose=(): void=>{
     view.onScopeClear=undefined;
+    window.removeEventListener(LANGUAGE_EVENT,render); window.clearTimeout(feedback); quick.remove();
     disposed=true; pending?.abort(); pending=undefined; if (timer!==undefined) window.clearTimeout(timer);
     document.removeEventListener('visibilitychange',visibility); window.removeEventListener('popstate',popstate); window.removeEventListener('storage',storage);
     document.removeEventListener('pointerdown',outside);
@@ -135,6 +189,7 @@ export function mountScopeControls(view: LiveMap): void {
   document.addEventListener('visibilitychange',visibility); window.addEventListener('popstate',popstate); window.addEventListener('storage',storage);
   document.addEventListener('pointerdown',outside);
   window.addEventListener(DISPLAY_EVENT,appearance); view.map.on('moveend',renderLegend); view.map.once('idle',renderLegend); view.map.once('remove',dispose);
+  window.addEventListener(LANGUAGE_EVENT,render);
   render(); void refresh();
 }
 

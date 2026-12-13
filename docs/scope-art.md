@@ -1,0 +1,7 @@
+# Scope area artwork
+
+This original Worldwide layer preview was made with the built-in OpenAI image generation tool. The JPEG is a web encoding of the generated image. It appears only in the layer chooser. The map overlay always comes from local evidence.
+
+## Prompt
+
+Create an original premium cartographic UI illustration in a 3:1 wide panoramic composition for a small map layer preview. A close, almost overhead view of an imaginary midnight cartography map with silky softly filled, overlapping 3-band altitude-like contour islands of light around a handful of tiny sharp luminous dots. Wisps of barely visible fine topographic lines over very dark navy land and a single meandering ink-black channel. The entire image is the map, full bleed. Elegant negative space, clear simple silhouette, long horizontal composition, tactility of an exquisitely printed modern scientific atlas. Abstract, no actual political boundaries, no letters or numbers, no geographic labels, no watermark, no logos, no border, no text, no symbols or interface widgets. Restrained cinematic bloom at exactly three focal dots, slight granular detail, useful at tiny scale. Worldwide edition. A sinuous chain of coastal islands and an elegant narrow inlet, glowing clear cobalt blue cluster left, lilac violet and turquoise emerald clusters on right, with exquisite sparse tiny particles. Bold simple forms behind the point lights. Dark edges. No specific country recognizable.

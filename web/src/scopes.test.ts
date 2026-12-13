@@ -1,3 +1,4 @@
+import { memberSquares } from './scopeRegions';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SCOPES, dominantScope, scopeColor, scopeMembership, scopePalette, scopeProperties, scopeClusterProperties, scopeConfigLabel, scopeLabel, scopesFromURL, scopesToURL, inScopeBounds, parseScopeSnapshot } from './scopes';
 import type { NodeScopes, ScopeSnapshot } from './types';
@@ -57,5 +58,36 @@ describe('scope evidence, focus and worker transfer inputs',()=>{
     expect(parseScopeSnapshot(snapshot)).toBe(snapshot);
     expect(()=>parseScopeSnapshot({...snapshot,nodes:[{...node,scopes:[{name:'#A',repeats:[-1,0,0],heard:[0,0,0]}]}]})).toThrow();
     expect(()=>parseScopeSnapshot({...snapshot,nodes:[node,node]})).toThrow();
+  });
+});
+
+describe('scope area evidence',()=>{
+  it('keeps a secondary or reported member in focus without inventing repeat reports',()=>{
+    const settings={...DEFAULT_SCOPES,enabled:true,focus:'#ykf'};
+    const props=scopeProperties(node,settings,['#YKF','#ykf'],false);
+    expect(props.scopeRing).toBe(1);
+    expect(props.scopeColor).toBe(scopeColor('#YKF'));
+    expect(props.scopeTint).toBe(scopeColor('#ykf'));
+    expect(props.scopeArea).toBeGreaterThan(0);
+    expect(scopeProperties(node,{...settings,hours:1},['#ykf'],false)).toMatchObject({scopeRing:1,scopeArea:0});
+    expect(scopeProperties(node,{...settings,focus:'$constructor'},[],true)).toMatchObject({scopeRing:1,scopeArea:0});
+    expect(scopeProperties(node,{...settings,focus:'#absent'},[],true)).toMatchObject({scopeRing:0,scopeArea:0});
+  });
+  it('keeps links shareable and handles area options independently',()=>{
+    const settings={...DEFAULT_SCOPES,enabled:true,regions:true as const,density:false as const};
+    const url=scopesToURL(new URL('https://example.test/?node=n_test'),settings);
+    expect(scopesFromURL(url)).toEqual(settings);
+    const off=scopesToURL(url,DEFAULT_SCOPES);
+    expect(off.searchParams.has('scope_density')).toBe(false);
+    expect(off.searchParams.has('scope_regions')).toBe(false);
+    expect(off.searchParams.get('node')).toBe('n_test');
+  });
+  it('counts occupied squares on each side of the date line independently',()=>{
+    const data=memberSquares([179.5,179.9,-179.8].map((lng,i)=>({id:String(i),lat:45.5,lng,label:'Point',role:'repeater' as const,lastSeen:1,observer:false})),false);
+    expect(data.features.map(f=>f.properties?.count)).toEqual([2,1]);
+    for(const feature of data.features){
+      const x=feature.geometry.coordinates[0]!.map(([lng])=>lng!);
+      expect(Math.max(...x)-Math.min(...x)).toBe(2);
+    }
   });
 });

@@ -1,7 +1,7 @@
 import type { ExpressionSpecification } from 'maplibre-gl';
 import type { NodeScopes, ScopeSnapshot } from './types';
 
-export interface ScopeSettings { enabled: boolean; hours: 1 | 6 | 24; focus: string | null; mode: 'highlight' | 'isolate' }
+export interface ScopeSettings { enabled: boolean; hours: 1 | 6 | 24; focus: string | null; density?: false; regions?: true; mode: 'highlight' | 'isolate' }
 export const DEFAULT_SCOPES: ScopeSettings = { enabled: false, hours: 24, focus: null, mode: 'highlight' };
 export const SCOPE_STORAGE = 'cartolite-repeater-scopes-v1';
 export const SCOPE_PALETTE_LIMIT = 64;
@@ -15,13 +15,17 @@ export function validScopeName(value: unknown): value is string {
 
 export function normalizeScopeSettings(value: unknown): ScopeSettings {
   const raw = value && typeof value === 'object' ? value as Partial<ScopeSettings> : {};
-  return { enabled: raw.enabled === true, hours: raw.hours === 1 || raw.hours === 6 ? raw.hours : 24,
+  return { enabled: raw.enabled === true,
+    ...(raw.density === false ? {density: false as const} : {}),
+    ...(raw.regions === true ? {regions: true as const} : {}), hours: raw.hours === 1 || raw.hours === 6 ? raw.hours : 24,
     focus: validScopeName(raw.focus) ? raw.focus : null, mode: raw.mode === 'isolate' ? 'isolate' : 'highlight' };
 }
 
 export function scopesFromURL(url: URL, fallback: ScopeSettings = DEFAULT_SCOPES): ScopeSettings {
   if (!url.searchParams.has('repeater_scopes')) return { ...fallback };
   return normalizeScopeSettings({ enabled: url.searchParams.get('repeater_scopes') === 'on',
+    density: url.searchParams.get('scope_density') === 'off' ? false : undefined,
+    regions: url.searchParams.get('scope_regions') === 'on' ? true : undefined,
     hours: Number(url.searchParams.get('scope_hours')), focus: url.searchParams.get('scope_focus'), mode: url.searchParams.get('scope_mode') });
 }
 
@@ -30,6 +34,8 @@ export function scopesToURL(url: URL, settings: ScopeSettings): URL {
   result.searchParams.set('repeater_scopes', settings.enabled ? 'on' : 'off');
   result.searchParams.set('scope_hours', String(settings.hours));
   result.searchParams.set('scope_mode', settings.mode);
+  if (settings.density === false) result.searchParams.set('scope_density','off'); else result.searchParams.delete('scope_density');
+  if (settings.regions) result.searchParams.set('scope_regions','on'); else result.searchParams.delete('scope_regions');
   if (settings.focus) result.searchParams.set('scope_focus', settings.focus); else result.searchParams.delete('scope_focus');
   return result;
 }
@@ -77,7 +83,14 @@ export function scopeProperties(node: NodeScopes | undefined, settings: ScopeSet
   const votes=palette.map(name=>membership.get(name) ?? 0);
   const other=names.reduce((sum,name,i)=>sum+(palette.includes(name) ? 0 : values[i]!),0);
   const winner=dominantScope(names,values,palette);
-  return { scopeNames:names, scopeRepeatValues:values, scopeVotes:votes.concat(Array(SCOPE_PALETTE_LIMIT-votes.length).fill(0)),
+  // Keep the voted marker colour distinct from the selected membership.
+  // An explicit or heard-only membership can get a ring, never a repeat vote.
+  const selected = settings.focus && membership.has(settings.focus) ? settings.focus : null;
+  const group = settings.focus ? selected : winner;
+  const reports = group ? membership.get(group) ?? 0 : 0;
+  const tint = group && palette.includes(group) ? scopeColor(group, light) : scopeNeutral(light);
+  return { scopeArea: group && reports > 0 ? Math.min(1, .34 + Math.log2(reports + 1) / 18) : 0,
+    scopeTint: tint, scopeRing: selected ? 1 : 0, scopeNames:names, scopeRepeatValues:values, scopeVotes:votes.concat(Array(SCOPE_PALETTE_LIMIT-votes.length).fill(0)),
     scopeOther:other, scopeMatch:!settings.focus || membership.has(settings.focus) ? 1 : 0,
     scopeColor:winner ? scopeColor(winner,light) : scopeNeutral(light) };
 }
