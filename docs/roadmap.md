@@ -1,5 +1,9 @@
 # CartoLite delivery roadmap
 
+## 0.15.2 · Route time on startup
+
+[Follow-up](releases/0.15.2.md). Delay the snapshot until the map layers are ready and put the device two days ahead. Verify Map and Terminal count the same fresh link they draw as soon as the response arrives.
+
 ## 0.15.1 · Terrain performance and Canadian French
 
 [Patch details](releases/0.15.1.md). Phases 1 and 4 continue with early terrain culling, marker refreshes only on visible changes and a saved language selector. Verify a 7,000-link scene with one nearby route, dense relief, marker freshness and two open views switching languages on the same feed. Check a 320 px viewport and preserve public node names.
