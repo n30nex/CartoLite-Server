@@ -1,4 +1,5 @@
 import { IGNORE_LIMIT, clearIgnored, toggleIgnored, watchIgnored } from './followIgnore';
+import { controlHelp } from './controlHelp';
 import { LANGUAGE_EVENT, t } from './language';
 import { followEndpoints } from './liveFollow';
 import { roleLabel, searchNodes } from './nodeInspector';
@@ -18,12 +19,15 @@ export function mountFollowIgnore(
   dialog.id = 'follow-ignore';
   dialog.setAttribute('aria-labelledby', 'follow-ignore-title');
   dialog.innerHTML = `<header><strong id="follow-ignore-title"></strong><button type="button" autofocus></button></header>
-    <p></p><input type="search" autocomplete="off" maxlength="80">
+    <input type="search" autocomplete="off" maxlength="80">
     <div class="ignore-list"></div><footer><output></output><button type="button"></button></footer>`;
   document.body.append(dialog);
   const close = dialog.querySelector('header button')!;
   const clear = dialog.querySelector<HTMLButtonElement>('footer button')!;
   const input = dialog.querySelector('input')!;
+  const note = document.createElement('p');
+  const help = controlHelp('ignore', note);
+  input.before(help);
   const list = dialog.querySelector<HTMLElement>('.ignore-list')!;
   let ids: ReadonlySet<string> = new Set();
   // Pin the subjects the viewer saw when they opened the picker. The next
@@ -37,7 +41,7 @@ export function mountFollowIgnore(
     clear.textContent = t('Clear list');
     clear.disabled = !ids.size;
     dialog.querySelector('strong')!.textContent = t('Ignore in Follow');
-    dialog.querySelector('p')!.textContent = t('Skip activity involving these nodes in all Follow areas. Traffic and sound stay on.');
+    note.textContent = t('Skip activity involving these nodes in all Follow areas. Traffic and sound stay on.');
     dialog.querySelector('output')!.value = t('Ignored nodes') + ' · ' + ids.size + '/' + IGNORE_LIMIT;
     input.placeholder = t('Search public labels');
     input.setAttribute('aria-label', input.placeholder);
@@ -90,6 +94,7 @@ export function mountFollowIgnore(
   open.addEventListener('click', () => {
     const packet = current();
     subjects = packet ? followEndpoints(packet) : [];
+    help.open = false;
     input.value = '';
     dialog.showModal();
     render();

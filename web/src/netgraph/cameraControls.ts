@@ -1,4 +1,6 @@
+import { setControlState } from '../controlSignals';
 import type { NetgraphRenderer } from './renderer';
+import { controlHelp } from '../controlHelp';
 
 export function mountGraphCamera(graph: NetgraphRenderer): () => void {
   const controls = document.querySelector<HTMLElement>('.controls')!;
@@ -8,6 +10,7 @@ export function mountGraphCamera(graph: NetgraphRenderer): () => void {
   button.title = 'Tilt and rotate the topology';
   controls.insertBefore(button, controls.querySelector('.display-disclosure'));
   const panel = graphTemplate<HTMLElement>('graph-camera-ui');
+  panel.append(controlHelp('camera', panel.querySelector('small')!));
   document.getElementById('display-panel')!.append(panel);
   const tilt = panel.querySelector('input')!, output = panel.querySelector('output')!;
   const navigate = () => document.getElementById('netgraph-stage')!.dispatchEvent(new Event('graphnavigate'));
@@ -18,6 +21,7 @@ export function mountGraphCamera(graph: NetgraphRenderer): () => void {
   tilt.addEventListener('input', () => { navigate(); graph.setTilt(Number(tilt.value)); });
   const sync = () => {
     const enabled = graph.is3D();
+    setControlState(button, 'terrain', enabled ? 'active' : 'off');
     button.setAttribute('aria-pressed', String(enabled)); button.classList.toggle('selected', enabled);
     panel.hidden = !enabled;
     const degrees = graph.tiltDegrees();

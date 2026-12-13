@@ -37,7 +37,7 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
   const sample = document.createElement('canvas');
   const read = sample.getContext('2d', { willReadFrequently: true })!;
   const status = document.createElement('div'); status.id = 'terminal-status';
-  status.innerHTML = '<strong>CARTOLITE BBS</strong><span class="terminal-coordinates"></span><span class="terminal-scope"></span><span class="terminal-help">Drag to pan · Scroll to zoom · Find to inspect</span>';
+  status.innerHTML = '<strong>CARTOLITE BBS</strong><span class="terminal-coordinates"></span><span class="terminal-scope"></span>';
   host.after(status);
   const notice = document.createElement('div'); notice.className = 'terminal-notice glass'; notice.hidden = true;
   notice.innerHTML = '<span>Terminal graphics paused. The map and live traffic are still available.</span><button type="button">Retry Terminal</button>';
@@ -52,7 +52,6 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
   const allReset=document.querySelector<HTMLButtonElement>('#reset-appearance')!;
   const resetTerminal=()=>settings.querySelector<HTMLButtonElement>('[data-reset-terminal]')!.click();
   allReset.addEventListener('click',resetTerminal);
-  if(allReset.nextElementSibling)allReset.nextElementSibling.textContent='Resets Terminal layers and display. Map, Netgraph and sound settings stay unchanged.';
   const font = (size: number) => `${preferences.weight} ${size}px ${TERMINAL_FONTS[preferences.font].family}`;
   const packetColours = () => ({2:preferences.colours.core,3:preferences.colours.other,4:preferences.colours.advert,5:preferences.colours.trace,6:preferences.colours.text,7:preferences.colours.ack,8:preferences.colours.control});
   let loadedFont = '';

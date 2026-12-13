@@ -126,8 +126,13 @@ test.describe('@first-paint', () => {
       const field = page.locator('#node-search');
       await field.fill('Alpha');
       await expect(page.locator('#node-search-results')).toContainText('Loading nodes');
+      const follow = page.locator('#follow-button');
+      await expect(follow).toBeDisabled();
+      await expect(follow).toHaveAttribute('data-control-state', 'unavailable');
       snapshot.release();
       await expect(page.locator('.node-search-result')).toContainText('Visual Alpha');
+      await expect(follow).toBeEnabled();
+      await expect(follow).toHaveAttribute('data-control-state', 'off');
       await expect(field).toBeFocused();
       await page.screenshot({ path: info.outputPath('find.png') });
       await field.press('Enter');

@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
 
-[What changed in 0.17.0](docs/releases/0.17.0.md) · Press **/** to find a node. Open the current view in the dock to switch views.
+[What changed in 0.18.0](docs/releases/0.18.0.md) · Open **Find** at the upper right or press **/** to search for a node. Switch views from the dock.
 
 # CartoLite Server
 
@@ -10,7 +10,7 @@
 
 Turn a MeshCore MQTT feed into a geographic map, an interactive topology diagram and an optional ASCII map. One small service, no database, and no map key required. Published images run on **Intel/AMD and ARM64**, including 64-bit Raspberry Pi hosts.
 
-![CartoLite map with scope controls](https://github.com/n30nex/CartoLite-Server/releases/download/v0.17.0/scope-focus-1280.png)
+![CartoLite map with scope controls](https://github.com/n30nex/CartoLite-Server/releases/download/v0.18.0/scope-focus-1280.png)
 
 *Current-release interface, captured in Actions with synthetic traffic. [More screenshots and verification](https://github.com/n30nex/CartoLite-Server/releases/latest).*
 
@@ -70,11 +70,13 @@ Open the current view button to switch destinations. Select a station first to c
 To add Terminal, set "EXTRA_PAGES=terminal" in .env and recreate the service with the matching Compose file. Leave the value empty for Map and Netgraph only. Existing lists with retired page names still start. See the [upgrade guide](docs/deployment.md#choose-the-pages-on-your-server).
 
 <p>
-  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.17.0/picker-map.png" width="49%" alt="Current view picker on the map">
-  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.17.0/netgraph-inspected-traffic.png" width="49%" alt="Inspecting a station in Netgraph">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.18.0/find-map.png" width="49%" alt="Searching for a station on the map">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.18.0/netgraph-inspected-traffic.png" width="49%" alt="Inspecting a station in Netgraph">
 </p>
 
 ## Built for everyday use
+
+The dock keeps **Follow**, **3D** and **Sound** within reach. Open a tip in Layers or Display for more detail. Press **Escape** to close the tip and keep editing.
 
 **Follow → Ignore** skips the selected nodes in every Follow area. Pick a node from the current activity, search by label or use **Ignore in Follow** on its card. **Allow** and **Clear list** undo the choice. This browser remembers the list for this site. Packets still animate and sound as usual.
 

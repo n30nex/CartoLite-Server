@@ -1,3 +1,4 @@
+import { confirmControl, setControlState } from './controlSignals';
 import { mountFollowIgnore } from './followControls';
 import { isFrench, LANGUAGE_EVENT, refreshLanguage, setCopy, t } from './language';
 import { required } from './dom';
@@ -174,6 +175,9 @@ document.addEventListener('keydown', (event) => {
 required<HTMLButtonElement>('layers-close').addEventListener('click', () => { setLayersOpen(false); layersSummary.focus(); });
 
 void requestScreenAwake();
+// Search can show loading results immediately. Follow needs the snapshot first.
+followButton.disabled = true;
+setControlState(followButton, 'follow', 'off');
 mountCinematicDock();
 void start();
 
@@ -231,6 +235,7 @@ async function start(): Promise<void> {
     ));
     if (!routeSonifier.supported()) {
       soundButton.disabled = true;
+      setControlState(soundButton, 'sound', 'unavailable');
       soundToggle.disabled = true;
       soundScene.disabled = true;
       soundButton.title = 'Route sounds are unavailable in this browser';
@@ -332,13 +337,14 @@ async function start(): Promise<void> {
       liveMap.setRouteWindow(DEFAULT_UI_PREFERENCES.routeWindow);
       applyAppearance();
     };
-    required<HTMLButtonElement>('reset-layers').addEventListener('click', resetLayers);
+    required<HTMLButtonElement>('reset-layers').addEventListener('click', () => { resetLayers(); confirmControl('Layers reset'); });
     required<HTMLButtonElement>('reset-appearance').addEventListener('click', () => {
       resetLayers();
       if (legendExpanded) legendToggle.click();
       persistUiPreference({ basemap: 'dark', theme: 'map', routeOpacity: DEFAULT_UI_PREFERENCES.routeOpacity, terrainExaggeration: 1, terrainPitch: 50, terrainBearing: 0 });
       updateDisplay({ ...DEFAULT_DISPLAY });
       applyAppearance();
+      confirmControl('Display reset');
     });
     mountLayerCombinations();
     applyAppearance();
@@ -445,6 +451,10 @@ async function start(): Promise<void> {
     let liveFollow = false;
     let followPaused = false;
     let held = false;
+    const syncFollow = () => {
+      setControlState(followButton, 'follow', held || followPaused ? 'held' : liveFollow ? 'active' : 'off');
+      setCopy(followPause, followPaused ? 'Resume' : held ? 'Continue' : 'Hold');
+    };
     let currentFollowPacket: PacketView | undefined;
     let followScope: FollowScope = { kind: 'everywhere' };
     const followScopeControl = document.createElement('label');
@@ -466,16 +476,16 @@ async function start(): Promise<void> {
         if (!id) { scopeSelect.value = 'everywhere'; followDetail.textContent = t('Select a node to follow its activity'); followScope = { kind: 'everywhere' }; }
         else followScope = { kind: 'node', id };
       } else followScope = { kind: 'everywhere' };
-      followQueue.clear(); held = false; setCopy(followPause, 'Hold'); clearFollowActivity();
+      followQueue.clear(); held = false; syncFollow(); clearFollowActivity();
     });
     actions.querySelector('#follow-next')!.addEventListener('click', () => {
       if (!liveFollow) return;
-      held = false; followQueue.next(); setCopy(followPause, 'Hold'); liveMap.beginFollow(); tickFollow();
+      held = false; followQueue.next(); syncFollow(); liveMap.beginFollow(); tickFollow();
     });
     inspectFollow.addEventListener('click', () => {
       const endpoint = currentFollowPacket && followEndpoints(currentFollowPacket)[0];
       if (!endpoint) return;
-      held = true; followQueue.setHeld(true, performance.now()); setCopy(followPause, 'Continue'); appElement.dataset.followInspect = 'true'; liveMap.selectNodeByID(endpoint.id, false);
+      held = true; followQueue.setHeld(true, performance.now()); syncFollow(); appElement.dataset.followInspect = 'true'; liveMap.selectNodeByID(endpoint.id, false);
     });
     const followQueue = new FollowQueue();
     mapElement.dataset.followDwellMs = String(LIVE_FOLLOW_MIN_INTERVAL_MS);
@@ -532,7 +542,7 @@ async function start(): Promise<void> {
       appElement.classList.toggle('director-enabled', enabled);
       followButton.title = enabled ? 'Stop following live packets' : 'Follow live packets';
       followCard.hidden = !enabled && !paused;
-      setCopy(followPause, paused ? 'Resume' : 'Hold');
+      syncFollow();
       followCard.dataset.state = enabled ? 'following' : paused ? 'paused' : 'off';
       followCountdown.value = '';
       followProgress.value = 0;
@@ -547,6 +557,7 @@ async function start(): Promise<void> {
         followState.textContent = t('Paused · explore the map freely');
       }
     };
+    followButton.disabled = false;
     setLiveFollow(false);
     const destroyIgnore = mountFollowIgnore(actions, () => liveStore.snapshot.nodes, () => currentFollowPacket, ids => {
       if (!followQueue.setIgnored(ids, currentFollowPacket)) return;
@@ -563,11 +574,20 @@ async function start(): Promise<void> {
     followPause.addEventListener('click', () => {
       if (followPaused) { setLiveFollow(true); return; }
       held = !held; delete appElement.dataset.followInspect; followQueue.setHeld(held, performance.now());
-      setCopy(followPause, held ? 'Continue' : 'Hold');
+      syncFollow();
       if (held) liveMap.map.stop();
       tickFollow();
     });
-    required<HTMLButtonElement>('follow-close').addEventListener('click', () => setLiveFollow(false));
+    required<HTMLButtonElement>('follow-close').addEventListener('click', () => {
+      setLiveFollow(false);
+      followButton.focus({ preventScroll: true });
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || followCard.hidden ||
+          document.querySelector('dialog[open], #view-panel:not([hidden]), #node-inspector-sheet:not([hidden])')) return;
+      event.preventDefault();
+      required<HTMLButtonElement>('follow-close').click();
+    }, { signal: startup.signal });
 
     for (const gesture of ['dragstart', 'click'] as const) liveMap.map.on(gesture, () => { if (liveFollow) setLiveFollow(false, true); });
     for (const type of ['zoomstart', 'rotatestart', 'pitchstart'] as const) {
@@ -736,6 +756,7 @@ async function start(): Promise<void> {
       setLiveFollow(false);
       if (operatorHome) liveMap.reset(operatorHome.center, operatorHome.zoom);
       else liveMap.home(liveStore.snapshot.nodes);
+      confirmControl('View reset');
     });
     lastUpdate.textContent = formatUpdate(updatedAt);
   } catch (error) {
@@ -749,6 +770,10 @@ async function start(): Promise<void> {
     statusElement.dataset.state = 'offline';
     statusText.textContent = t('Unavailable');
     console.warn('CartoLite could not start:', error);
+    for (const [button, kind] of [[followButton, 'follow'], [required<HTMLButtonElement>('terrain-shortcut'), 'terrain'], [soundButton, 'sound']] as const) {
+      button.disabled = true;
+      setControlState(button, kind, 'unavailable');
+    }
     fatal.hidden = false;
   }
 }
@@ -889,6 +914,7 @@ function wireLayerToggle(
   const buttons = shortcut ? [button, shortcut] : [button];
   let visible = initiallyVisible;
   const update = (): void => {
+    if (shortcut) setControlState(shortcut, 'terrain', visible ? 'active' : 'off');
     for (const control of buttons) {
       control.setAttribute('aria-pressed', String(visible));
       control.classList.toggle('selected', visible);

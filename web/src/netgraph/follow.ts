@@ -1,3 +1,4 @@
+import { setControlState } from '../controlSignals';
 import { mountFollowIgnore } from '../followControls';
 import { LANGUAGE_EVENT, setCopy, t } from '../language';
 import { FollowQueue, followEndpoints, followSummary } from '../liveFollow';
@@ -16,19 +17,24 @@ export function mountGraphFollow(graph: Pick<NetgraphRenderer, 'getNodes' | 'hol
   const inspect=card.querySelector<HTMLButtonElement>('[data-inspect]')!;
   const scope=card.querySelector('select')!;
   const clearActivity=()=>{current=undefined;inspect.disabled=true;card.querySelector('[data-title]')!.textContent=t('Waiting for activity');card.querySelector('[data-detail]')!.textContent=t('New live packets only');card.querySelector('output')!.value='';card.querySelector('progress')!.value=0;};
-  const setEnabled=(value:boolean)=>{enabled=value;held=false;queue.clear();clearActivity();graph.holdView();app.classList.toggle('director-enabled',value);delete app.dataset.followInspect;button.setAttribute('aria-pressed',String(value));card.hidden=!value;setCopy(hold, 'Hold');};
+  const syncHold=()=>{
+    setControlState(button, 'follow', held ? 'held' : enabled ? 'active' : 'off');
+    setCopy(hold, held ? 'Continue' : 'Hold');
+  };
+  syncHold();
+  const setEnabled=(value:boolean)=>{enabled=value;held=false;queue.clear();clearActivity();graph.holdView();app.classList.toggle('director-enabled',value);delete app.dataset.followInspect;button.setAttribute('aria-pressed',String(value));card.hidden=!value;syncHold();};
   button.addEventListener('click',()=>setEnabled(!enabled));
-  card.querySelector('[data-close]')!.addEventListener('click',()=>setEnabled(false));
+  card.querySelector('[data-close]')!.addEventListener('click',()=>{setEnabled(false);button.focus({preventScroll:true});});
   scope.addEventListener('change',()=>{
     const selected=graph.selectedNode();
     matches=scope.value==='area'?graph.captureFollowArea():scope.value==='node'?(id=>id===selected):undefined;
-    queue.clear();held=false;setCopy(hold, 'Hold');clearActivity();graph.holdView();
+    queue.clear();held=false;syncHold();clearActivity();graph.holdView();
     if(scope.value==='node'&&!selected)card.querySelector('[data-detail]')!.textContent=t('Select a node, then choose Selected node');
   });
-  hold.addEventListener('click',()=>{held=!held;if(held)graph.holdView();queue.setHeld(held,performance.now());setCopy(hold, held?'Continue':'Hold');});
-  card.querySelector('[data-next]')!.addEventListener('click',()=>{held=false;delete app.dataset.followInspect;queue.next();setCopy(hold, 'Hold');tick();});
-  inspect.addEventListener('click',()=>{const id=current&&followEndpoints(current)[0]?.id;if(id){held=true;app.dataset.followInspect='true';graph.holdView();queue.setHeld(true,performance.now());setCopy(hold, 'Continue');select(id);}});
-  const pause=()=>{if(enabled&&!held){held=true;queue.setHeld(true,performance.now());graph.holdView();setCopy(hold, 'Continue');}};
+  hold.addEventListener('click',()=>{held=!held;if(held)graph.holdView();queue.setHeld(held,performance.now());syncHold();});
+  card.querySelector('[data-next]')!.addEventListener('click',()=>{held=false;delete app.dataset.followInspect;queue.next();syncHold();tick();});
+  inspect.addEventListener('click',()=>{const id=current&&followEndpoints(current)[0]?.id;if(id){held=true;app.dataset.followInspect='true';graph.holdView();queue.setHeld(true,performance.now());syncHold();select(id);}});
+  const pause=()=>{if(enabled&&!held){held=true;queue.setHeld(true,performance.now());graph.holdView();syncHold();}};
   stage.addEventListener('pointerdown',pause);stage.addEventListener('wheel',pause,{passive:true});stage.addEventListener('keydown',pause);
   stage.addEventListener('graphnavigate',pause);
   const filterChanged=()=>{queue.clear();clearActivity();pause();};
@@ -49,7 +55,7 @@ export function mountGraphFollow(graph: Pick<NetgraphRenderer, 'getNodes' | 'hol
       tick();
     });
   const dismiss=(event:KeyboardEvent)=>{
-    if(event.key!=='Escape'||!enabled||document.querySelector('dialog[open],.controls button[aria-expanded="true"]'))return;
+    if(event.key!=='Escape'||event.defaultPrevented||!enabled||document.querySelector('dialog[open],#find-button[aria-expanded="true"],.controls button[aria-expanded="true"]'))return;
     event.preventDefault();event.stopImmediatePropagation();setEnabled(false);button.focus();
   };
   document.addEventListener('keydown',dismiss);

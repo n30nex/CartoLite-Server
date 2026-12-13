@@ -157,9 +157,11 @@ test('Netgraph Follow holds ten seconds, filters a selected node and waits hones
   await card.getByRole('button',{name:'Hold',exact:true}).click();
   await page.clock.fastForward(11000);
   await expect(card.locator('[data-state]')).toContainText('Held');
+  await expect(page.locator('#follow-button')).toHaveAttribute('data-control-state', 'held');
   await visualPacket(page,3,'Trace');
   await card.getByRole('button',{name:'Next',exact:true}).click();
   await expect(card.locator('[data-detail]')).toContainText('Trace');
+  await expect(page.locator('#follow-button')).toHaveAttribute('data-control-state', 'active');
   await page.screenshot({path:info.outputPath('netgraph-follow.png')});
   await card.getByRole('button',{name:'Inspect',exact:true}).click();
   await expect(page.locator('.node-inspector')).toBeVisible();

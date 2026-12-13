@@ -37,4 +37,9 @@ test('Netgraph keeps tablet portrait controls spacious and in bounds', async ({ 
   const topbar = controls.find((control) => control.id === 'topbar')!;
   const toolbar = controls.find((control) => control.id === 'controls glass')!;
   expect(toolbar.top).toBeGreaterThanOrEqual(topbar.bottom + 7);
+  const find = (await page.locator('#find-button').boundingBox())!;
+  expect(find.width).toBeGreaterThanOrEqual(44);
+  expect(find.height).toBeGreaterThanOrEqual(44);
+  expect(find.x).toBeGreaterThanOrEqual(topbar.right);
+  expect(find.y + find.height).toBeLessThan(toolbar.top);
 });

@@ -57,7 +57,7 @@ Map and Netgraph are always enabled. To add the ASCII map, put this line in .env
 
 Leave it empty to switch Terminal off. Refresh any open tabs after a change. A disabled Terminal link returns a 404 page with links back to Map and Netgraph.
 
-**Upgrading to 0.17.0** preserves your data volume, settings and MQTT intake. Older lists containing chronoscope, firehose or pachinko still start. The server ignores retired names and honours terminal if present. Other unknown values still stop startup. Visitors following retired links return to Map.
+**Upgrading to 0.18.0** preserves your data volume, settings and MQTT intake. If your existing `.env` pins `CARTOLITE_IMAGE`, update that value to `ghcr.io/n30nex/cartolite-server:0.18.0` or its release digest. Older lists containing chronoscope, firehose or pachinko still start. The server ignores retired names and honours terminal if present. Other unknown values still stop startup. Visitors following retired links return to Map.
 
 ## Optional CARTO provider
 

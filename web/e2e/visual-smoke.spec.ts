@@ -665,6 +665,7 @@ test('restores remembered sound as Tap to Resume without autoplay', async ({ pag
 
   await page.goto('/');
   await expect(page.locator('#sound-state')).toHaveText('Tap to Resume');
+  await expect(page.locator('#sound-button')).toHaveAttribute('data-control-state', 'resume');
   await expect(page.locator('#sound-button')).toHaveAttribute('aria-pressed', 'false');
   expect(await audioConstructionCount(page)).toBe(0);
   await page.locator('#sound-button').click();

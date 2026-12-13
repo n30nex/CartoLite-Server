@@ -1,3 +1,4 @@
+import { confirmControl } from '../controlSignals';
 import { graphTemplate } from './cameraControls';
 import type { NetgraphRenderer } from './renderer';
 
@@ -47,7 +48,7 @@ export function mountRegionControls(graph: NetgraphRenderer, host: HTMLElement, 
   document.addEventListener('pointerdown', dismiss);
   routes.addEventListener('click', () => { graph.setRoutesVisible(!graph.regionLayout().routes); sync(); });
   spacing.addEventListener('input', () => { navigate(); graph.setRegionSpacing(Number(spacing.value)); sync(); });
-  layout.querySelector('[data-reset]')!.addEventListener('click', () => { navigate(); graph.resetRegionLayout(); sync(); });
+  layout.querySelector('[data-reset]')!.addEventListener('click', () => { navigate(); graph.resetRegionLayout(); sync(); confirmControl('Region layout reset'); });
   for (const button of layout.querySelectorAll<HTMLButtonElement>('[data-move]')) button.addEventListener('click', () => {
     const [x, y] = button.dataset.move!.split(',').map(Number); navigate(); graph.moveRegion(move.value, x!, y!);
   });

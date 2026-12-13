@@ -13,6 +13,7 @@ test('dock 3D shortcut shares layer state and keeps credits clear', {tag:'@terra
   const attribution=page.locator('.maplibregl-ctrl-attrib-button');
   await shortcut.press('Enter');
   await expect(shortcut).toHaveAttribute('aria-pressed','true');
+  await expect(shortcut).toHaveAttribute('data-control-state','active');
   await expect(page.locator('#terrain-button')).toHaveAttribute('aria-pressed','true');
   for(const id of ['hillshade-button','buildings-button']) await expect(page.locator('#'+id)).toHaveAttribute('aria-pressed','true');
   if(!await page.locator('.maplibregl-ctrl-attrib-inner').isVisible()) await attribution.press('Enter');
@@ -28,6 +29,7 @@ test('dock 3D shortcut shares layer state and keeps credits clear', {tag:'@terra
   expect(await page.evaluate(()=>['cartolite:ui:v1','cartolite-server:ui:v1'].some(key=>JSON.parse(localStorage.getItem(key)??'{}').terrain3D===true))).toBe(true);
   await openMapOptions(page); await page.locator('#terrain-button').click();
   await expect(shortcut).toHaveAttribute('aria-pressed','false');
+  await expect(shortcut).toHaveAttribute('data-control-state','off');
 });
 
 test('saved 3D preferences initialize the dock and reset clears both controls', {tag:'@terrain'}, async ({page}) => {

@@ -18,6 +18,17 @@ test('puts everyday layers first and keeps close reachable while scrolling optio
   }
   await expect(page.locator('#layer-summary')).toContainText('layers on');
   await page.screenshot({ path: info.outputPath('layers-first.png') });
+  const trafficHint = page.locator('#traffic-layer-help');
+  const trafficHelp = page.locator('details.control-help[data-help="traffic"] > summary');
+  await expect(trafficHint).toBeHidden();
+  await trafficHelp.press('Enter');
+  await expect(trafficHint).toBeVisible();
+  await expect(trafficHint).toContainText('activity');
+  await expect(trafficHint).toContainText('coverage');
+  await page.keyboard.press('Escape');
+  await expect(trafficHint).toBeHidden();
+  await expect(trafficHelp).toBeFocused();
+  await expect(page.locator('#layers-panel')).toBeVisible();
   await openMapOptions(page);
   await page.locator('.display-advanced > summary').click();
   await page.getByLabel('After-trails', { exact: true }).press('End');
@@ -41,6 +52,11 @@ test('resets layers without discarding appearance or sound preferences', async (
   await page.getByLabel('Route style', { exact: true }).selectOption('neon');
   await page.locator('#terrain-button').click();
   await page.locator('#reset-layers').click();
+  const confirmation = page.locator('#control-toast[role="status"]');
+  await expect(confirmation).toBeVisible();
+  await expect(confirmation).toHaveText('Layers reset');
+  await expect(confirmation).toHaveAttribute('aria-live', 'polite');
+  await expect(confirmation).toHaveCSS('pointer-events','none');
   await expect(page.locator('#map')).toHaveAttribute('data-basemap-style', 'streets');
   await expect(page.locator('#map')).toHaveAttribute('data-route-preset', 'neon');
   await expect(page.locator('#terrain-button')).toHaveAttribute('aria-pressed', 'false');
@@ -49,6 +65,7 @@ test('resets layers without discarding appearance or sound preferences', async (
   await expect(page.locator('#sound-volume')).toHaveValue('1');
   await expect(page.locator('#sound-button')).toHaveAttribute('aria-pressed', 'false');
   await page.locator('#reset-appearance').click();
+  await expect(confirmation).toHaveText('Display reset');
   await expect(page.locator('#map')).toHaveAttribute('data-basemap-style', 'dark');
   await expect(page.locator('#map')).toHaveAttribute('data-route-preset', 'crisp');
   await expect(page.locator('#sound-volume')).toHaveValue('1');

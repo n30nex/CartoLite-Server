@@ -1,4 +1,5 @@
 import type { CartoView as View } from './viewNavigation';
+import { mountControlHelp } from './controlHelp';
 
 export function closeHelpBackdrop(dialog: HTMLDialogElement, event: MouseEvent): void {
   if (event.target !== dialog) return;
@@ -27,6 +28,7 @@ export function addViewGuide(dialog: HTMLDialogElement, view: View): void {
 }
 
 export function mountNetworkHelp(view: View): void {
+  mountControlHelp(view);
   let dialog = document.getElementById('about-dialog') as HTMLDialogElement | null;
   if (!dialog) {
     dialog = document.createElement('dialog'); dialog.id = 'about-dialog'; dialog.className = 'glass';
@@ -55,7 +57,7 @@ export function mountNetworkHelp(view: View): void {
   let restore = false;
   button.addEventListener('click', () => {
     restore = true;
-    for (const owner of document.querySelectorAll<HTMLButtonElement>('.controls button[aria-expanded="true"][aria-controls]')) owner.click();
+    for (const owner of document.querySelectorAll<HTMLButtonElement>('.controls button[aria-expanded="true"][aria-controls],#find-button[aria-expanded="true"]')) owner.click();
     if (brand) brand.click(); else { dialog!.showModal(); dialog!.scrollTop = 0; }
   });
   dialog.addEventListener('close', () => {

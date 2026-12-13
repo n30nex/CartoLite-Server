@@ -8,9 +8,7 @@ export function mountViewingModes(parent: HTMLElement): void {
   modes.className = 'viewing-modes';
   modes.innerHTML = `<summary>Viewing modes</summary>
     <label><input type="checkbox" id="wall-mode"> Wall display</label>
-    <p>Hide the dock after 5 seconds. Move or tap to reveal it. Escape exits.</p>
-    <label><input type="checkbox" id="battery-mode"> Battery saver</label>
-    <p>Use economy graphics and let the browser sleep. Your saved style stays intact.</p>`;
+    <label><input type="checkbox" id="battery-mode"> Battery saver</label>`;
   parent.append(modes);
   const wall = modes.querySelector<HTMLInputElement>('#wall-mode')!;
   const saver = modes.querySelector<HTMLInputElement>('#battery-mode')!;
@@ -22,7 +20,7 @@ export function mountViewingModes(parent: HTMLElement): void {
     timer = 0;
     const remaining = lastInput + 5000 - performance.now();
     if (remaining > 0) { timer = window.setTimeout(hide, remaining); return; }
-    if (document.hidden || !wall.checked || document.querySelector('dialog[open], .controls :focus-visible, .controls button[aria-expanded=true]:not([hidden]), #layers-panel:not([hidden]), #display-panel:not([hidden])')) return;
+    if (document.hidden || !wall.checked || document.querySelector('dialog[open], .controls :focus-visible, #find-control :focus-visible, #find-button[aria-expanded=true], .controls button[aria-expanded=true]:not([hidden]), #layers-panel:not([hidden]), #display-panel:not([hidden])')) return;
     root.dataset.wallIdle = 'true';
   }
   function reveal(): void {
@@ -49,6 +47,7 @@ export function mountViewingModes(parent: HTMLElement): void {
     }
   }
   function key(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && event.target instanceof Element && event.target.closest('.control-help[open]')) return;
     if (event.key === 'Escape') { wall.checked = false; change(); }
     else reveal();
   }

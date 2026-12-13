@@ -1,6 +1,12 @@
+import { mountNodeSearchControl } from './nodeSearch';
+import { confirmControl, mountControlSignals } from './controlSignals';
 import { mountMobileDock } from './mobileDock';
 import { mountNetworkHelp } from './viewHelp';
 import { createViewNavigation } from './viewNavigation';
+
+// Only top-level menus participate. Nested disclosures never close their own panel.
+const menuTriggers = '#find-button,#view-button,#sound-button,#layers-summary,#display-button';
+const openTriggers = `:is(${menuTriggers})[aria-expanded="true"]`;
 
 /** A single dock, with existing control handlers and accessible names preserved. */
 export function mountCinematicDock(): void {
@@ -55,17 +61,20 @@ export function mountCinematicDock(): void {
       document.getElementById('node-search')?.focus();
     });
   }
+  mountNodeSearchControl();
+  mountControlSignals();
   mountNetworkHelp(view);
   mountMobileDock(controls, navigation, view);
   trackPanelHistory(controls, ['follow-ignore', 'about-dialog', 'view-panel', 'layers-panel', 'find-panel', 'sound-panel', 'regions-panel', 'region-options', 'display-panel', 'follow-card', 'node-inspector-sheet']);
   // One menu at a time, including the independently mounted display control.
   let closing = false;
-  controls.addEventListener('click', event => {
+  document.addEventListener('click', event => {
     if (closing || !(event.target instanceof Element)) return;
-    const owner = event.target.closest<HTMLButtonElement>('button[aria-controls]');
-    if (!owner || owner.getAttribute('aria-expanded') !== 'true') return;
+    const owner = event.target.closest<HTMLButtonElement>('button');
+    if (!owner || !(owner.matches(openTriggers) || owner.matches('#follow-button,#terrain-shortcut,#graph-3d-button'))) return;
+    document.querySelector('#region-filter[open]')?.removeAttribute('open');
     closing = true;
-    for (const button of controls.querySelectorAll<HTMLButtonElement>('button[aria-expanded="true"][aria-controls]')) {
+    for (const button of document.querySelectorAll<HTMLButtonElement>(openTriggers)) {
       if (button !== owner) button.click();
     }
     closing = false;
@@ -122,7 +131,7 @@ export function trackPanelHistory(controls: HTMLElement, menuIDs: string[]): voi
     const target = history.state?.cartolitePanel;
     for (const dialog of document.querySelectorAll('dialog[open]')) if (dialog.id !== target) (dialog as HTMLDialogElement).close();
     if (target !== 'region-options') document.querySelector('#region-filter[open]')?.removeAttribute('open');
-    for(const button of controls.querySelectorAll<HTMLButtonElement>('button[aria-expanded="true"][aria-controls]')) {
+    for(const button of document.querySelectorAll<HTMLButtonElement>(openTriggers)) {
       if(button.getAttribute('aria-controls') !== target) { button.click(); button.focus({ preventScroll:true }); }
     }
     if(target !== 'follow-card') document.querySelector<HTMLButtonElement>('#follow-card:not([hidden]) #follow-close')?.click();
@@ -136,7 +145,7 @@ export function mountLayerCombinations(): void {
   const header = document.querySelector('#layers-panel .map-options-header');
   if (!header) return;
   const bar = document.createElement('section'); bar.className = 'layer-combinations'; bar.setAttribute('aria-label', 'Layer combinations');
-  bar.innerHTML = '<span>Quick views</span><div><button type="button" data-combination="network">Network</button><button type="button" data-combination="activity">Activity</button><button type="button" data-combination="landscape">Landscape</button><button type="button" data-undo hidden>Undo</button></div><p>Switch layers without moving the camera or changing sound.</p>';
+  bar.innerHTML = '<span>Quick views</span><div><button type="button" data-combination="network">Network</button><button type="button" data-combination="activity">Activity</button><button type="button" data-combination="landscape">Landscape</button><button type="button" data-undo hidden>Undo</button></div>';
   (document.querySelector('#layers-panel section.map-layer-group') ?? header).after(bar);
   const ids = ['routes-button', 'heatmap-button', 'node-labels-button', 'hillshade-button', 'buildings-button', 'live-packets-button'];
   let previous: boolean[] | undefined;
@@ -147,12 +156,13 @@ export function mountLayerCombinations(): void {
   bar.addEventListener('click', event => {
     const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>('button') : null;
     if (!button) return;
-    if (button.hasAttribute('data-undo') && previous) { apply(previous); previous = undefined; button.hidden = true; return; }
+    if (button.hasAttribute('data-undo') && previous) { apply(previous); previous = undefined; button.hidden = true; confirmControl('Layers restored'); return; }
     const choice = button.dataset.combination;
     if (!choice) return;
     previous = ids.map(id => document.getElementById(id)?.getAttribute('aria-pressed') === 'true');
     apply([choice !== 'activity', choice === 'activity', true, choice === 'landscape', choice === 'landscape', true]);
     bar.querySelector<HTMLButtonElement>('[data-undo]')!.hidden = false;
+    confirmControl(choice === 'activity' ? 'Activity layers applied' : choice === 'landscape' ? 'Landscape layers applied' : 'Network layers applied');
   });
 }
 

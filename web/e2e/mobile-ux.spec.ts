@@ -9,7 +9,17 @@ for (const path of ['/', '/netgraph/']) test(`phone dock is one labelled row and
   await expect(page.locator(path === '/' ? '#map' : '#netgraph-stage')).toHaveAttribute('data-render-state','idle', {timeout:10_000});
   const controls = page.locator('.controls');
   const primary = controls.locator(':scope > button, :scope > div > button');
-  await expect(primary).toHaveCount(6);
+  // All six primary controls must remain reachable. Find now lives above the scene.
+  await expect(primary).toHaveCount(5);
+  const expected = ['view-button', 'follow-button', 'sound-button',
+    ...(path === '/' ? ['layers-summary', 'terrain-shortcut'] : ['display-button', 'graph-3d-button'])];
+  expect(await primary.evaluateAll(items => items.map(item => item.id).sort())).toEqual(expected.sort());
+  const find = page.locator('#find-button');
+  await expect(find).toBeVisible();
+  const target = (await find.boundingBox())!;
+  expect(target.width).toBeGreaterThanOrEqual(44);
+  expect(target.height).toBeGreaterThanOrEqual(44);
+  await expect(find).toHaveAccessibleName(/Find/);
   const dock = (await controls.boundingBox())!;
   expect(dock.height).toBeLessThanOrEqual(64);
   for (const button of await primary.all()) {
@@ -62,6 +72,12 @@ test('phone search and sound have explicit close actions and fit above a keyboar
   await page.locator('#sound-button').click();
   await page.getByRole('button',{name:'Close sound settings'}).click();
   await expect(page.locator('#sound-button')).toBeFocused();
+  await page.keyboard.press('/');
+  await expect.poll(() => page.evaluate(() => history.state?.cartolitePanel)).toBe('find-panel');
+  await page.goBack();
+  await expect(page.locator('#find-panel')).toBeHidden();
+  await expect(page.locator('#find-button')).toBeFocused();
+  await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-opened', '1');
 });
 
 test('phone graph filters stay in their sheet and settings preserve the scene', async ({ page }, info) => {

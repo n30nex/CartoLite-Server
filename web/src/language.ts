@@ -50,6 +50,7 @@ const chrome = [
   '#sound-panel', '#follow-button', '#follow-card > header', '.follow-scope', '.follow-actions', '#follow-state',
   '#legend-toggle', '#legend-items > span', '.role-legend', '.route-window', '#graph-summary', '#graph-3d-button',
   '#follow-card > footer', '#status-text', '#reset-button', '#terrain-shortcut',
+  '.control-help',
 ].join(',');
 const skip = 'svg, output, script, [translate="no"], option:not([value]), #node-search-results, .node-search-results, [role="listbox"], .scene-bookmarks section, .scene-bookmarks [role="status"], #sound-scene, .scope-status, .region-checks, #layer-summary, #appearance-summary, #terrain-summary, #building-status, [data-language]';
 

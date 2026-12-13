@@ -28,13 +28,39 @@ test('Visual polish Netgraph uses the bottom dock without a phantom attribution 
 });
 
 for (const path of ['/', '/netgraph/', '/terminal/']) {
-  test(`Visual polish view picker fits every screen and marks the current view ${path}`, async ({ page }, info) => {
+  test(`Visual polish top-right Find, dock actions and current view fit every screen ${path}`, async ({ page }, info) => {
     const size = info.project.name === 'desktop' ? { width: 1440, height: 900 }
       : info.project.name === 'mobile-landscape' ? { width: 568, height: 320 } : { width: 320, height: 720 };
     await page.setViewportSize(size);
     await visualFixture(page);
     await page.goto(path);
     await expect(page.locator('html')).toHaveAttribute('data-fixture-stream', 'ready');
+    await expect(page.locator(path === '/netgraph/' ? '#netgraph-stage' : '#map'))
+      .toHaveAttribute('data-render-state', 'idle', { timeout: 10_000 });
+    const find = page.locator('#find-button');
+    await expect(find).toBeEnabled();
+    await expect(find).toHaveAttribute('aria-keyshortcuts', '/');
+    const controls = ['#follow-button', path === '/netgraph/' ? '#graph-3d-button' : '#terrain-shortcut', '#sound-button'];
+    for (const id of controls) {
+      const button = page.locator('.controls ' + id);
+      await expect(button).toHaveAttribute('data-control-state', id === '#sound-button' ? 'muted' : 'off');
+      await expect(button.locator('svg').first()).toBeVisible();
+      await expect(button).toHaveAccessibleName(/\S/);
+    }
+    // Find must be reachable alongside the legend, scope toggle and live counts.
+    await expect.poll(() => find.evaluate(trigger => {
+      const box = trigger.getBoundingClientRect();
+      const clear = [...document.querySelectorAll('#topbar,#legend-toggle,#graph-summary,.scope-quick,.maplibregl-ctrl-attrib')].every(el => {
+        const other = el.getBoundingClientRect();
+        return !other.width || !other.height || other.right <= box.left || box.right <= other.left
+          || other.bottom <= box.top || box.bottom <= other.top;
+      });
+      return clear && box.top >= 0 && box.top <= 24 && box.right <= innerWidth && innerWidth - box.right <= 24
+        && box.width >= 44 && box.height >= 44
+        && trigger.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    })).toBe(true);
+    const view = path.split('/')[1] || 'map';
+    await page.screenshot({ path: info.outputPath(`controls-${view}.png`) });
     await openViewMenu(page);
     const panel = page.locator('#view-panel');
     await expect(panel.locator('.view-link')).toHaveText(['Map', 'Netgraph', 'Terminal']);
@@ -54,8 +80,29 @@ for (const path of ['/', '/netgraph/', '/terminal/']) {
       }
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    await page.screenshot({ path: info.outputPath(`picker-${path.split('/')[1] || 'map'}.png`) });
+    await page.screenshot({ path: info.outputPath(`picker-${view}.png`) });
     await panel.getByRole('button', { name: 'Close view menu' }).click();
     await expect(page.locator('#view-button')).toBeFocused();
+
+    await page.keyboard.press('/');
+    const input = page.locator('#node-search');
+    await expect(input).toBeFocused();
+    await input.fill('Visual Alpha');
+    const result = page.locator('#node-search-results [role="option"]');
+    await expect(result).toHaveCount(1);
+    await expect(result).toContainText('Visual Alpha');
+    await input.press('ArrowDown');
+    await expect(result).toHaveAttribute('aria-selected', 'true');
+    await expect.poll(() => page.locator('#find-panel').evaluate(element => {
+      const box = element.getBoundingClientRect();
+      const dock = document.querySelector('.controls')!.getBoundingClientRect();
+      return box.left >= 0 && box.top >= 0 && box.right <= innerWidth + .5 && box.bottom < dock.top
+        && element.scrollWidth <= element.clientWidth + 1;
+    })).toBe(true);
+    await page.screenshot({ path: info.outputPath(`find-${view}.png`) });
+    await input.press('Escape');
+    await expect(find).toBeFocused();
+    await expect(find).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-opened', '1');
   });
 }

@@ -9,7 +9,7 @@ async function unreadableControls(page:Page):Promise<string[]> {
     const rgb=(value:string)=>value.match(/[\d.]+/g)?.map(Number)??[];
     const lum=(v:number[])=>v.slice(0,3).map(n=>{n/=255;return n<=.04045?n/12.92:((n+.055)/1.055)**2.4;}).reduce((a,n,i)=>a+n*[.2126,.7152,.0722][i]!,0);
     const failures:string[]=[];
-    for(const el of document.querySelectorAll<HTMLElement>('.glass :is(button,a,label,select,summary,span,strong,small,p,dt,dd),dialog[open] :is(button,label,select,p,summary)')) {
+    for(const el of document.querySelectorAll<HTMLElement>('#find-button,#find-button span,.glass :is(button,a,label,select,summary,span,strong,small,p,dt,dd),dialog[open] :is(button,label,select,p,summary)')) {
       if(!el.getClientRects().length||getComputedStyle(el).visibility!=='visible'||el.closest('[hidden],[aria-hidden="true"]'))continue;
       let collapsed=false;for(let p:HTMLElement|null=el.parentElement;p;p=p.parentElement)if(p instanceof HTMLDetailsElement&&!p.open&&!p.querySelector(':scope > summary')?.contains(el)){collapsed=true;break;}
       if(collapsed)continue;

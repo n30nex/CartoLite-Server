@@ -1,8 +1,42 @@
+import './nodeSearch.css';
 import { LANGUAGE_EVENT, refreshLanguage, t } from './language';
 import { favourites } from './favourites';
 import { trafficNow } from './clock';
 import type { NodeV2 } from './types';
 import { relativeTime, roleLabel, type NodeSearchResult } from './nodeInspector';
+
+/** Keep the same trigger and combobox when resizing or changing views. */
+export function mountNodeSearchControl(): void {
+  const control = document.getElementById('find-control');
+  const main = control?.closest('main');
+  if (!control || !main || control.parentElement === main) return;
+  if (window.top !== window) { control.hidden = true; return; }
+  const button = control.querySelector<HTMLButtonElement>('#find-button')!;
+  const panel = control.querySelector<HTMLElement>('#find-panel')!;
+  const header = panel.querySelector('header')!;
+  const input = panel.querySelector<HTMLInputElement>('#node-search')!;
+  const shortcut = document.createElement('kbd');
+  shortcut.setAttribute('aria-hidden', 'true');
+  shortcut.textContent = '/';
+  button.classList.add('glass');
+  button.append(shortcut);
+  header.querySelector('label')!.after(input);
+  // A transformed dock would make the fixed control relative to the dock.
+  main.append(control);
+  // Keep Escape local when focus has moved from the combobox to its filters.
+  control.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.isComposing || panel.hidden || event.defaultPrevented) return;
+    event.preventDefault();
+    event.stopPropagation();
+    button.click();
+    button.focus({ preventScroll: true });
+  });
+  button.addEventListener('click', () => {
+    if (panel.hidden && document.documentElement.dataset.mobileDock === 'true') {
+      main.querySelector<HTMLElement>('.maplibregl-ctrl-attrib[open] > summary')?.click();
+    }
+  }, { capture: true });
+}
 
 export function wireNodeSearch(options: {
   input: HTMLInputElement;
