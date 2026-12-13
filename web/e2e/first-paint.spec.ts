@@ -83,6 +83,33 @@ test.describe('@first-paint', () => {
     await expect(page.locator('#status')).toHaveAttribute('title', '3 nodes · 1 route');
   });
 
+  for (const path of ['/', '/terminal/']) test('a late snapshot resets the route age clock on ' + path, async ({ page }) => {
+    const state = await visualFixture(page);
+    const now = Math.floor(Date.now() / 1000) * 1000;
+    state.serverTime = now;
+    state.routes[0]!.lastHeard = now - 120_000;
+    const snapshot = barrier();
+    await page.clock.setFixedTime(new Date(now + 2 * 86_400_000));
+    await page.route('**/api/state', async route => {
+      await snapshot.held;
+      await route.fulfill({ json: state, headers: { Date: new Date(now).toUTCString() } });
+    });
+    const map = page.locator('#map');
+    try {
+      await page.goto(path, { waitUntil: 'domcontentloaded' });
+      // Layer initialization uses the device clock until the HTTP Date arrives.
+      await expect(map).toHaveAttribute('data-eligible-routes', '0');
+      await expect(map).toHaveAttribute('data-snapshot', 'pending');
+      snapshot.release();
+      await expect(map).toHaveAttribute('data-snapshot', 'ready');
+      await expect(map).toHaveAttribute('data-eligible-routes', '1');
+      await expect(map).toHaveAttribute('data-rendered-route-segments', '1');
+      await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-opened', '1');
+    } finally {
+      snapshot.release();
+    }
+  });
+
   test('a pending search resolves in place and retains keyboard focus', async ({ page }, info) => {
     await visualFixture(page);
     const snapshot = barrier();
