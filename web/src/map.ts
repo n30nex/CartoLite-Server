@@ -86,6 +86,11 @@ const ROUTE_FOCUS_SOURCE_ID = 'route-focus';
 const FOLLOW_SOURCE_ID = 'live-follow-activity';
 export const HEATMAP_LAYER_IDS = PACKET_KINDS.map((kind) => `activity-heat-${kind.toLowerCase()}`);
 export const HEATMAP_LAYER_ID = HEATMAP_LAYER_IDS[0]!;
+const DENSE_HEAT = 'activity-heat-points';
+
+export function compactHeat(count: number, quality: 'auto' | 'high' | 'economy'): boolean {
+  return quality === 'economy' || (quality === 'auto' && count >= 2000);
+}
 export const HILLSHADE_LAYER_ID = 'terrain-hillshade';
 export const ROUTE_HIT_LAYER_ID = 'route-hit';
 export const NODE_HIT_LAYER_ID = 'node-hit';
@@ -214,6 +219,7 @@ export class LiveMap {
   #routeWindow: RouteWindow = 'auto';
   private routesVisible = true;
   #heatmapVisible = true;
+  #heatMode = '';
   #clustersVisible = true;
   #hillshadeVisible = false;
   #terrain3D = false;
@@ -708,7 +714,7 @@ export class LiveMap {
     const features = new Map<string, Feature<Point> | undefined>();
     for (const id of new Set(ids)) features.set(id, heatFeature(id, this.#nodesByID, this.#heatScores, this.#heatKindScores));
     const changed = this.#applyFeatureDiff(ACTIVITY_HEAT_SOURCE_ID, this.#heatFeatureIDs, features);
-    if (changed) this.#heatDataDirty = false;
+    if (changed) { this.#heatDataDirty = false; this.#syncHeatMode(); }
     return changed;
   }
 
@@ -717,6 +723,7 @@ export class LiveMap {
     const collection = heatCollection(this.#nodesByID, this.#heatScores, this.#heatKindScores);
     (this.map.getSource(ACTIVITY_HEAT_SOURCE_ID) as GeoJSONSource).setData(collection);
     this.#heatFeatureIDs = new Set(collection.features.map((feature) => String(feature.id)));
+    this.#syncHeatMode();
     this.#heatDataDirty = false;
   }
 
@@ -928,6 +935,7 @@ export class LiveMap {
     this.map.setPaintProperty(NODE_LABEL_LAYER_ID, 'text-opacity', .96);
     this.#historicalRouteLayer.setOpacity(preferences.routeOpacity);
     this.#historicalRouteLayer.refreshAppearance();
+    this.#syncHeatMode();
     this.container.dataset.routePreset = displayPreferences().preset;
     if (this.#terrain3D && previous.terrainExaggeration !== preferences.terrainExaggeration) {
       this.map.setTerrain({ source: TERRAIN_SOURCE_ID, exaggeration: preferences.terrainExaggeration });
@@ -1110,15 +1118,25 @@ export class LiveMap {
     this.container.dataset.routeToggleApplyMs = (performance.now() - started).toFixed(1);
   }
 
+  #syncHeatMode(): void {
+    if (!this.#layersReady || !this.map.getLayer(DENSE_HEAT)) return;
+    const mode = !this.#heatmapVisible ? 'off'
+      : compactHeat(this.#heatFeatureIDs.size, displayPreferences().quality) ? 'points' : 'density';
+    if (this.#heatMode === mode) return;
+    this.#heatMode = mode;
+    this.container.dataset.heatMode = mode;
+    for (const id of HEATMAP_LAYER_IDS) {
+      this.map.setLayoutProperty(id, 'visibility', mode === 'density' ? 'visible' : 'none');
+    }
+    this.map.setLayoutProperty(DENSE_HEAT, 'visibility', mode === 'points' ? 'visible' : 'none');
+  }
+
   setHeatmapVisible(visible: boolean): void {
     this.#heatmapVisible = visible;
     this.container.dataset.heatmapVisible = String(visible);
     if (!this.#layersReady) return;
     const source = this.map.getSource(ACTIVITY_HEAT_SOURCE_ID) as GeoJSONSource | undefined;
     if (!source) return;
-    for (const id of HEATMAP_LAYER_IDS) {
-      this.map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
-    }
     if (visible && this.#heatDataDirty) {
       this.#refreshHeatSource();
     } else if (!visible) {
@@ -1129,6 +1147,7 @@ export class LiveMap {
       this.#routeHeat.clear();
       this.#heatDataDirty = true;
     }
+    this.#syncHeatMode();
     this.markRendering();
   }
 
@@ -1463,6 +1482,22 @@ export class LiveMap {
         'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 3, 0.78, 7, 0.68, 10, 0.46, 14, 0.22, 16, 0.12]
       }
     }));
+    // A global feed can light thousands of stations at once. Reuse the
+    // exact weighted points and category palette in one blended pass rather
+    // than six screen-sized heat textures. High retains full density fields.
+    this.map.addLayer({
+      id: DENSE_HEAT, type: 'circle', source: ACTIVITY_HEAT_SOURCE_ID,
+      layout: { visibility: 'none' },
+      paint: {
+        'circle-color': ['match', ['get', 'kind'],
+          'Advert', PACKET_KIND_COLORS.Advert, 'Trace', PACKET_KIND_COLORS.Trace,
+          'Text', PACKET_KIND_COLORS.Text, 'ACK', PACKET_KIND_COLORS.ACK,
+          'Control', PACKET_KIND_COLORS.Control, PACKET_KIND_COLORS.Other],
+        'circle-radius': ['interpolate', ['linear'], ['zoom'], 1, 7, 6, 13, 10, 19, 16, 24],
+        'circle-opacity': ['interpolate', ['linear'], ['get', 'weight'], 0, 0, .2, .09, .55, .32, 1, .58],
+        'circle-blur': .85,
+      },
+    });
     this.map.addSource(ROUTE_FOCUS_SOURCE_ID, { type: 'geojson', data: EMPTY_LINES, maxzoom: 16 });
     this.#applyRouteTimeState(trafficNow(), true);
     const exactVisibility = this.routesVisible && this.#selectedNodeID !== null ? 'visible' : 'none';
@@ -1940,6 +1975,7 @@ export class LiveMap {
     applySelectedNodeFilter(this.map, this.#selectedNodeID);
     applyNodeFocus(this.map, this.#selectedNodeID, focusIDs, this.#neighborNodeIDs);
     applyHeatmapFocus(this.map, focusIDs);
+    this.map.setFilter(DENSE_HEAT, focusIDs.length ? nodeIDFilter(focusIDs) : null);
     applyRouteHitLayerVisibility(this.map, this.routesVisible && this.#selectedNodeID !== null);
     applyNeighborRingVisibility(this.map, this.routesVisible && this.#selectedNodeID !== null);
   }

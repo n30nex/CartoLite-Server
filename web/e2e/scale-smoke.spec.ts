@@ -52,6 +52,7 @@ for (const viewPath of ['/', '/terminal/', '/?repeater_scopes=on']) test('keeps 
   try { await expect(map).toHaveAttribute('data-exact-routes-ready', 'true', { timeout: 15_000 }); }
   catch(error) { console.log('Route readiness diagnostic',await map.evaluate(element=>({...((element as HTMLElement).dataset)}))); throw error; }
   await expect(map).toHaveAttribute('data-rendered-route-segments', '7000');
+  await expect(map).toHaveAttribute('data-heat-mode', viewPath === '/terminal/' ? 'density' : 'points');
   console.log('Mesh startup (ms from navigation)', await page.evaluate(() =>
     Object.fromEntries(performance.getEntriesByType('mark').filter(m => m.name.startsWith('cartolite:'))
       .map(m => [m.name, Math.round(m.startTime)]))));
