@@ -13,9 +13,11 @@ func TestOptionalPagesConfiguration(t *testing.T) {
 		valid bool
 	}{
 		{"", "", true},
-		{" firehose,terminal,firehose ", "terminal,firehose", true},
-		{"terminal,chronoscope,firehose", "terminal,chronoscope,firehose", true},
-		{"pachinko,terminal,pachinko", "terminal,pachinko", true},
+		{"terminal", "terminal", true},
+		{" firehose,terminal,firehose ", "terminal", true},
+		{"terminal,chronoscope,firehose,pachinko,terminal", "terminal", true},
+		{"chronoscope,pachinko,firehose", "", true},
+		{"chronoscope,firehose,typo", "", false},
 		{"labs", "", false},
 		{"firehos", "", false},
 		{"terminal/firehose", "", false},

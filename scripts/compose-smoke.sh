@@ -72,34 +72,38 @@ docker inspect "$container" | jq -e --arg sha "$revision" '.[0] |
   .HostConfig.PortBindings["8080/tcp"][0].HostIp == "127.0.0.1"
 ' >/dev/null || { echo 'Upgraded container identity or hardening failed verification' >&2; exit 1; }
 jq --arg image "$image" --arg previous "$previous_image" '{revision:.status.gitSha,version:.status.version,image:$image,previousImage:$previous,nodes:(.nodes|length),routes:(.routes|length),checkpointPreserved:true,keyFreeConfiguration:true,hardeningVerified:true}' "$scratch/after.json" > "$output/verification.json"
-# Core pages stay available; optional documents must be gated on fresh/upgrade defaults.
-for page in terminal chronoscope firehose; do
-  test "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:39479/$page/")" = 404
-done
-printf '\nEXTRA_PAGES=terminal,firehose\nPUBLIC_INSTANCE_NAME=Coast & Harbour\nPUBLIC_MAP_HOME=179.5,-20,8\n' >> "$scratch/install.env"
+# Exercise both default and upgraded opt-in configurations on native images.
+check_retired_bookmarks() {
+  for page in chronoscope firehose pachinko; do
+    redirect="$(curl --silent --show-error --output /dev/null --write-out '%{http_code} %{redirect_url}' "http://127.0.0.1:39479/$page/index.html?node=synthetic&demo=1")"
+    test "$redirect" = "308 http://127.0.0.1:39479/?node=synthetic"
+  done
+}
+test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:39479/terminal/)" = 404
+check_retired_bookmarks
+printf '\nEXTRA_PAGES=terminal,chronoscope,firehose,pachinko\nPUBLIC_INSTANCE_NAME=Coast & Harbour\nPUBLIC_MAP_HOME=179.5,-20,8\n' >> "$scratch/install.env"
 "${compose[@]}" up -d --no-build --force-recreate
 wait_ready
-curl --fail --silent http://127.0.0.1:39479/api/config | jq -e '.pages == ["map","netgraph","terminal","firehose"]' >/dev/null
-for page in terminal firehose; do
-  curl --fail --silent "http://127.0.0.1:39479/$page/" | grep 'data-extra-pages="terminal,firehose"' >/dev/null
+curl --fail --silent http://127.0.0.1:39479/api/config | jq -e '.pages == ["map","netgraph","terminal"]' >/dev/null
+for path in / /netgraph/ /terminal/; do
+  curl --fail --silent "http://127.0.0.1:39479$path" | grep 'data-extra-pages="terminal"' >/dev/null
 done
-test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:39479/chronoscope/index.html)" = 404
+check_retired_bookmarks
 curl -fsS http://127.0.0.1:39479/ > "$scratch/landing.html"
 grep -Fq 'data-instance-name="Coast &amp; Harbour"' "$scratch/landing.html"
 grep -Fq 'data-map-home="179.5,-20,8"' "$scratch/landing.html"
 # Selection survives an ordinary restart and never rewrites the checkpoint.
 "${compose[@]}" restart cartolite
 wait_ready
-curl --fail --silent http://127.0.0.1:39479/api/config | jq -e '.pages == ["map","netgraph","terminal","firehose"]' >/dev/null
+curl --fail --silent http://127.0.0.1:39479/api/config | jq -e '.pages == ["map","netgraph","terminal"]' >/dev/null
 curl --fail --silent http://127.0.0.1:39479/api/state > "$scratch/selected.json"
 jq -n -e --slurpfile before "$scratch/after.json" --slurpfile after "$scratch/selected.json" '($before[0].nodes | map(.id) | sort) == ($after[0].nodes | map(.id) | sort) and ($before[0].routes | map(.id) | sort) == ($after[0].routes | map(.id) | sort)' >/dev/null
 write_env "$image"
 "${compose[@]}" up -d --no-build --force-recreate
 wait_ready
-for page in terminal chronoscope firehose; do
-  test "$(curl --silent --output /dev/null --write-out '%{http_code}' "http://127.0.0.1:39479/$page/")" = 404
-done
-jq '. + {optionalPagesVerified:true}' "$output/verification.json" > "$scratch/verification.json"
+test "$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:39479/terminal/)" = 404
+check_retired_bookmarks
+jq '. + {optionalPagesVerified:true,retiredBookmarksVerified:true}' "$output/verification.json" > "$scratch/verification.json"
 cp "$scratch/verification.json" "$output/verification.json"
 # A separate clean session must neither evict the server nor expose messages.
 "${compose[@]}" exec -T cartolite /cartolite doctor > "$scratch/doctor.txt" &

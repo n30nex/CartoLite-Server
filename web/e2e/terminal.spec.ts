@@ -178,7 +178,7 @@ test('Terminal stays compact and keeps selection when switching views', async ({
   await page.keyboard.press('Escape');
   await openViewMenu(page);
   const links = page.locator('.dock-views a');
-  expect((await links.allTextContents()).slice(0,3)).toEqual(['Map','Netgraph','Terminal']);
+  await expect(links).toHaveText(['Map','Netgraph','Terminal']);
   const controls = (await page.locator('.controls').boundingBox())!;
   expect(controls.x).toBeGreaterThanOrEqual(0); expect(controls.x+controls.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({path:info.outputPath('terminal-navigation.png')});

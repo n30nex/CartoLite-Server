@@ -14,7 +14,7 @@ for (const path of ['/', '/netgraph/']) test(`operator pages control desktop and
     const body = (await response.text()).replace(/data-extra-pages="[^"]*"/, `data-extra-pages="${extraPages}"`);
     await route.fulfill({ response, body });
   });
-  for (const extras of ['', 'terminal,firehose', 'pachinko']) {
+  for (const extras of ['', 'terminal', 'terminal,firehose', 'chronoscope,pachinko']) {
     extraPages = extras;
     await page.goto(path);
     await expect(page.locator('html')).toHaveAttribute('data-cinematic', 'true');
@@ -23,7 +23,7 @@ for (const path of ['/', '/netgraph/']) test(`operator pages control desktop and
     await expect(page.getByRole('link', { name: 'Open CartoLite Netgraph', exact: true })).toBeVisible();
     for (const label of ['Terminal', 'Chronoscope', 'Firehose', 'Pachinko']) {
       const link = page.getByRole('link', { name: `Open CartoLite ${label}`, exact: true });
-      if (extras.includes(label.toLowerCase())) await expect(link).toBeVisible();
+      if (label === 'Terminal' && extras.split(',').includes('terminal')) await expect(link).toBeVisible();
       else await expect(link).toHaveCount(0);
     }
     await expect(page.getByRole('link', { name: /Labs/ })).toHaveCount(0);

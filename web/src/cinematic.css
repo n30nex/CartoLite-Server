@@ -5,9 +5,6 @@ html:root[data-cinematic] .controls { position: fixed; top: auto; right: auto; b
 html:root[data-cinematic] .toolbar { position: static; }
 html:root[data-cinematic] .topbar { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 12px; right: auto; width: auto; border-radius: 14px; z-index: 12; }
 html:root[data-cinematic] .control-button { min-height: 44px; border-radius: 10px; white-space: nowrap; }
-.dock-views { display: flex; align-items: center; gap: 2px; border-right: 1px solid var(--panel-border); padding-right: 4px; }
-.dock-views a { text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 12px; font-size: 12px; color: var(--ink); }
-.dock-views a[aria-current] { color: var(--ink-strong); background: var(--selected); box-shadow: inset 0 -2px var(--focus-ring); }
 html:root[data-cinematic] :is(.layers-panel,.find-panel,.sound-panel,.display-panel) { position: fixed; top: auto; bottom: calc(var(--dock-bottom) + 62px); right: 12px; left: auto; transform: none; max-height: calc(100dvh - 150px); width: min(370px, calc(100vw - 24px)); border-radius: 16px; }
 /* Fixed descendants of the transformed dock use its own coordinate space. */
 html:root[data-cinematic] .controls :is(.layers-panel,.find-panel,.sound-panel,.display-panel) { position: absolute; bottom: calc(100% + 10px); right: 0; top: auto; }
@@ -110,7 +107,7 @@ html:root[data-cinematic] .maplibregl-ctrl-attrib-button::before { content:'\00a
 @media(min-width:901px) and (pointer:fine) {
  html:root[data-cinematic] .controls { min-height:0; padding:3px; border-radius:12px; }
  html:root[data-cinematic] #app .route-legend { bottom:max(calc(var(--dock-bottom) + 64px),calc(var(--map-credits-height,32px) + 20px)); }
- html:root[data-cinematic] .controls .control-button:not(.layers-panel *, .sound-panel *, .find-panel *, .display-panel *) { min-width:34px; min-height:34px; padding-inline:8px; gap:4px; border-radius:8px; font-size:11px; }
+ html:root[data-cinematic] .controls .control-button:not(:where(#view-panel *), .layers-panel *, .sound-panel *, .find-panel *, .display-panel *) { min-width:34px; min-height:34px; padding-inline:8px; gap:4px; border-radius:8px; font-size:11px; }
  html:root[data-cinematic] .controls .icon-button { width:34px; }
  html:root[data-cinematic] .controls > .route-window { min-height:34px; padding-inline:8px; }
  html:root[data-cinematic] .controls > .route-window select { min-height:28px; }
@@ -126,7 +123,7 @@ html:root[data-cinematic] .maplibregl-ctrl-attrib-button::before { content:'\00a
 }
 
 /* The phone dock has one labelled row; existing controls move back on desktop. */
-.view-menu { display:none; }
+.view-menu { display:flex; min-width:0; }
 .panel-close,#view-panel header button { min-width:44px; min-height:44px; border:0; border-radius:8px; background:transparent; color:var(--ink); font-size:22px; cursor:pointer; }
 .find-panel header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .sound-panel header .panel-close { margin-left:auto; }
@@ -134,13 +131,13 @@ html:root[data-cinematic] .maplibregl-ctrl-attrib-button::before { content:'\00a
 #view-panel[hidden] { display:none; }
 #view-panel header { display:flex; justify-content:space-between; align-items:center; position:sticky; top:-8px; z-index:1; background:var(--panel-solid); padding-left:8px; }
 .controls #view-panel .dock-views,#view-panel .view-actions { display:grid; gap:4px; padding:4px 0; border:0; }
+#view-panel .view-actions:empty { display:none; }
 #view-panel .view-actions { border-top:1px solid var(--panel-border); }
 html:root #view-panel .control-button { width:100%; min-height:44px; justify-content:flex-start; padding:8px 12px; font-size:14px; }
 html:root #view-panel .control-button > span { display:inline; position:static; width:auto; height:auto; clip:auto; margin:0; overflow:visible; }
 html:root #view-panel #legend { position:static; width:auto; max-width:none; padding:12px 4px 4px; border:0; box-shadow:none; background:transparent; font-size:11px; }
 html:root[data-mobile-dock="true"] { --dock-bottom:calc(var(--keyboard-offset,0px) + max(8px,env(safe-area-inset-bottom))); }
-html:root[data-mobile-dock="true"] :is(.controls,.labs-controls) { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:2px; width:calc(100vw - max(8px,env(safe-area-inset-left)) - max(8px,env(safe-area-inset-right))); max-width:650px; min-height:0; max-height:none; left:50%; bottom:var(--dock-bottom); padding:4px; overflow:visible; }
-html:root[data-mobile-dock="true"] .view-menu { display:block; min-width:0; }
+html:root[data-mobile-dock="true"] .controls { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:2px; width:calc(100vw - max(8px,env(safe-area-inset-left)) - max(8px,env(safe-area-inset-right))); max-width:650px; min-height:0; max-height:none; left:50%; bottom:var(--dock-bottom); padding:4px; overflow:visible; }
 html:root[data-mobile-dock="true"] .controls > :is(button,div):not(.view-menu),html:root[data-mobile-dock="true"] #view-button { min-width:0; width:100%; }
 html:root[data-mobile-dock="true"] .controls > button,html:root[data-mobile-dock="true"] .controls > div > button { width:100%; min-width:44px; min-height:46px; padding:4px 2px; justify-content:center; flex-direction:column; gap:2px; font-size:12px; border:0; }
 html:root[data-mobile-dock="true"] .controls > :is(button,div) > button > span:not([aria-hidden]),html:root[data-mobile-dock="true"] .controls > button > span:not([aria-hidden]) { display:inline; }
@@ -212,7 +209,7 @@ html:root[data-cinematic] .map-notice { bottom:calc(var(--dock-bottom,12px) + va
 }
 
 /* Error notices retain a semantic state across every interface palette. */
-html:root .glass:is(.fatal,.labs-fatal) { color:var(--danger); border-color:var(--danger); }
+html:root .glass.fatal { color:var(--danger); border-color:var(--danger); }
 
 /* Match the other touch controls without taking space in the desktop dock. */
 html:root[data-mobile-dock="true"] :is(#terrain-shortcut,#graph-3d-button)::before {

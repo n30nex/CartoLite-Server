@@ -5,13 +5,13 @@ import { displayPreferences, updateDisplay } from './displayPreferences';
 beforeEach(() => vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn() })));
 afterEach(() => { document.body.replaceChildren(); vi.unstubAllGlobals(); });
 
-it('shows only settings that affect Labs while preserving saved network styling', () => {
+it('keeps Map route styling while changing graphics and palette', () => {
   const host = document.createElement('section'); document.body.append(host);
-  mountDisplayControls(host, 'labs');
+  mountDisplayControls(host, 'map');
   updateDisplay({ basemap: 'streets', preset: 'dashed', width: 2.7, detail: 'complete' });
   expect(host.querySelector('[data-display="basemap"]')).toBeNull();
-  expect(host.querySelector('[data-display="preset"]')).toBeNull();
-  expect(host.querySelector('[data-display="detail"]')).toBeNull();
+  expect(host.querySelector('[data-display="preset"]')).not.toBeNull();
+  expect(host.querySelector('[data-display="detail"]')).not.toBeNull();
   const quality = host.querySelector<HTMLSelectElement>('[data-display="quality"]')!;
   quality.value = 'high'; quality.dispatchEvent(new Event('change', { bubbles: true }));
   expect(displayPreferences()).toMatchObject({ quality: 'high', basemap: 'streets', preset: 'dashed', width: 2.7, detail: 'complete' });

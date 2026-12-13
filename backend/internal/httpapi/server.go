@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -45,7 +46,7 @@ type Server struct {
 
 func New(engineState *engine.Engine, hub *Hub, mqttReady func() bool, version, gitSHA string, basemap PublicBasemapConfig, extraPages []string) (*Server, error) {
 	for _, page := range extraPages {
-		if page != "terminal" && page != "chronoscope" && page != "firehose" && page != "pachinko" {
+		if page != "terminal" {
 			return nil, fmt.Errorf("unsupported optional page")
 		}
 	}
@@ -205,6 +206,9 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+var retiredView = regexp.MustCompile(`^/(chronoscope|firehose|pachinko)(/|/index\.html)?$`)
+var bookmarkNode = regexp.MustCompile(`^[A-Za-z0-9_-]{1,32}$`)
+
 func (s *Server) frontend(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/ws") || strings.HasPrefix(r.URL.Path, "/healthz/") || strings.HasPrefix(r.URL.Path, "/readyz/") {
 		http.NotFound(w, r)
@@ -214,8 +218,19 @@ func (s *Server) frontend(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	if retiredView.MatchString(r.URL.Path) {
+		// Retired bookmarks keep one public node selection. Discard scene
+		// options and prevent a cached response from outliving a rollback.
+		target := "/"
+		if nodes := r.URL.Query()["node"]; len(nodes) == 1 && bookmarkNode.MatchString(nodes[0]) {
+			target += "?node=" + nodes[0]
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, target, http.StatusPermanentRedirect)
+		return
+	}
 	page := strings.Split(strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/"), "/")[0]
-	if page == "terminal" || page == "chronoscope" || page == "firehose" || page == "pachinko" {
+	if page == "terminal" {
 		enabled := false
 		for _, extra := range s.extraPages {
 			enabled = enabled || extra == page
@@ -230,15 +245,7 @@ func (s *Server) frontend(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if r.URL.Path == "/netgraph" {
-		target := "/netgraph/"
-		if r.URL.RawQuery != "" {
-			target += "?" + r.URL.RawQuery
-		}
-		http.Redirect(w, r, target, http.StatusPermanentRedirect)
-		return
-	}
-	if r.URL.Path == "/terminal" || r.URL.Path == "/chronoscope" || r.URL.Path == "/firehose" || r.URL.Path == "/pachinko" {
+	if r.URL.Path == "/terminal" || r.URL.Path == "/netgraph" {
 		target := r.URL.Path + "/"
 		if r.URL.RawQuery != "" {
 			target += "?" + r.URL.RawQuery

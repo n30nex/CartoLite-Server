@@ -28,31 +28,18 @@ async function unreadableControls(page:Page):Promise<string[]> {
       const ratio=(Math.max(core,background)+.05)/(Math.min(core,background)+.05);
       if(ratio<3)failures.push(`Route swatch: ${el.parentElement?.getAttribute('aria-label')} ${ratio.toFixed(2)}`);
     }
-    const scene=getComputedStyle(document.documentElement).getPropertyValue('--scene-background').trim();
-    const sceneRGB=[1,3,5].map(i=>Number.parseInt(scene.slice(i,i+2),16));
-    for(const el of document.querySelectorAll<HTMLElement>('.chrono-caption :is(strong,span,small),.firehose-caption :is(strong,span,small)')){
-      if(!el.getClientRects().length||getComputedStyle(el).visibility!=='visible')continue;
-      // Caption cards follow the interface palette. Measure their actual surface,
-      // composited over the scene if translucent; keep the same AA threshold.
-      const panel=el.closest('.scene-caption'),surface=panel?rgb(getComputedStyle(panel).backgroundColor):[],alpha=surface[3]??1;
-      const backdrop=surface.length>=3?surface.slice(0,3).map((v,i)=>v*alpha+sceneRGB[i]!*(1-alpha)):sceneRGB;
-      const ink=lum(rgb(getComputedStyle(el).color)),background=lum(backdrop),ratio=(Math.max(ink,background)+.05)/(Math.min(ink,background)+.05);
-      if(ratio<4.5)failures.push(`Scene caption: ${el.textContent} ${ratio.toFixed(2)}`);
-    }
     return failures;
   });
 }
 
-for(const view of ['map','netgraph','chronoscope','firehose','pachinko','labs'])test(`Theme cohesion ${view} palettes keep controls readable`,async({page},info)=>{
+for(const view of ['map','netgraph'])test(`Theme cohesion ${view} palettes keep controls readable`,async({page},info)=>{
   test.setTimeout(90000);
   if(info.project.name!=='desktop')await page.setViewportSize(info.project.name==='mobile-landscape'?{width:568,height:320}:{width:320,height:720});
   await visualFixture(page);
-  if(view==='labs'){await page.goto('/');test.skip(await page.locator('#labs-options').count()===0,'Canada-only Labs');}
-  await page.goto(view==='map'?'/':view==='labs'?'/labs/?demo=1&experiment=packet-pond':`/${view}/`);
+  await page.goto(view==='map'?'/':'/netgraph/');
   if(view==='map')await expect(page.locator('#map')).toHaveAttribute('data-render-state','idle');
-  else if(view!=='labs')await expect(page.locator('html')).toHaveAttribute('data-fixture-stream','ready');
-  if(['chronoscope','firehose','pachinko'].includes(view))await expect(page.locator(`#${view}-stage`)).toHaveAttribute('data-graphics-ready','true',{timeout:20000});
-  if(view!=='labs')await visualPacket(page,1,'Text');
+  await expect(page.locator('html')).toHaveAttribute('data-fixture-stream','ready');
+  await visualPacket(page,1,'Text');
   await openDisplay(page);
   if(view==='map')for(const selector of ['#map-detail-options > summary','#terrain-options > summary','.camera-settings > summary']){const summary=page.locator(selector);if(await summary.isVisible()&&!await summary.evaluate(el=>(el.parentElement as HTMLDetailsElement).open))await summary.click();}
   const palette=page.getByLabel('Interface palette',{exact:true});
@@ -81,14 +68,10 @@ for(const view of ['map','netgraph','chronoscope','firehose','pachinko','labs'])
     await page.screenshot({path:info.outputPath('map-paper-interface.png')});
   }
   if(streamsBefore!==null)expect(await page.locator('html').getAttribute('data-fixture-streams-opened')).toBe(streamsBefore);
-  if(view==='labs'){
-    await page.keyboard.press('Escape');
-    for(const id of ['firefly-meadow','mesh-loom','little-mesh-villages']){
-      await page.locator('#experiment-select').selectOption(id);
-      await expect.poll(()=>unreadableControls(page)).toEqual([]);
-      await page.screenshot({path:info.outputPath(`${id}-light-interface.png`)});
-    }
-  }
+  await page.keyboard.press('Escape');
+  await page.locator('#view-button').click();
+  await expect(page.locator('#view-panel')).toBeVisible();
+  await expect.poll(()=>unreadableControls(page)).toEqual([]);
 });
 
 test('Theme cohesion shares palettes across tabs and preserves Terminal customization',async({page,context},info)=>{
@@ -96,7 +79,7 @@ test('Theme cohesion shares palettes across tabs and preserves Terminal customiz
   await visualFixture(page);await page.goto('/netgraph/');await openDisplay(page);
   const other=await context.newPage();
   try {
-    await visualFixture(other);await other.goto('/chronoscope/');await expect(other.locator('html')).toHaveAttribute('data-fixture-stream','ready');
+    await visualFixture(other);await other.goto('/');await expect(other.locator('html')).toHaveAttribute('data-fixture-stream','ready');
     const count=await other.locator('html').getAttribute('data-fixture-streams-opened');
     await page.getByLabel('Interface palette',{exact:true}).selectOption('ember');
     await expect(other.locator('html')).toHaveAttribute('data-palette','ember');

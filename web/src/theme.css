@@ -72,5 +72,5 @@
 :where(input[type="range"],input[type="checkbox"],progress) { accent-color:var(--focus-ring); }
 :where(input,textarea)::placeholder { color:var(--muted);opacity:1; }
 :where(button,input,select):disabled { cursor:not-allowed; }
-:where(.node-inspector dt,.graph-summary span,.map-options-label,.labs-title,.experiment-status,.view-title,.chrono-caption strong,.firehose-caption strong) { font-family:var(--font-data); }
+:where(.node-inspector dt,.graph-summary span,.map-options-label,.view-title) { font-family:var(--font-data); }
 :where(output,.graph-summary strong,.inspector-region,.follow-badge) { font-variant-numeric:tabular-nums; }

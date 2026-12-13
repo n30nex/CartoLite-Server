@@ -91,7 +91,7 @@ export type ResetV2 = { seq: number; bootId: string };
 export interface PublicMapConfig {
   schemaVersion: 1;
   basemap: { provider: 'openfreemap' | 'carto'; cartoBrowserKey?: string };
-  pages: Array<'map' | 'netgraph' | 'terminal' | 'chronoscope' | 'firehose' | 'pachinko'>;
+  pages: Array<'map' | 'netgraph' | 'terminal'>;
 }
 
 // Optional scope evidence has its own additive contract; traffic API v2 is unchanged.

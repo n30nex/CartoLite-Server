@@ -46,7 +46,7 @@ export function mountScopeControls(view: LiveMap): void {
   quick.type='button'; quick.id='scopes-button'; quick.className='scope-quick glass';
   quick.setAttribute('aria-controls','scope-legend');
   quick.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M4 6Q7 2 12 4T21 10Q23 16 17 19T7 20Q1 19 3 12Z"/><path d="M8 9Q10 6 14 8T17 14Q15 18 10 16T8 9Z"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/></svg><span></span>';
-  if (window.top===window && !location.pathname.startsWith('/fly-3d')) document.getElementById('app')?.append(quick);
+  if (window.top===window) document.getElementById('app')?.append(quick);
   parent.append(panel);
   const toggle=panel.querySelector<HTMLButtonElement>('.scope-toggle')!;
   const options=panel.querySelector<HTMLElement>('.scope-options')!;

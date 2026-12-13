@@ -46,7 +46,7 @@ html:root #app .scope-quick[aria-pressed="true"] {
 }
 html:root #app .scope-quick:hover,html:root #app .scope-quick:focus-visible { outline:2px solid var(--focus-ring); outline-offset:2px; }
 .scope-quick[data-stale="true"][aria-pressed="true"]::after { content:""; position:absolute; right:4px; top:4px; border-radius:50%; background:#e39c30; width:7px; height:7px; }
-html:root[data-wall-idle] #app .scope-quick:not(:focus-visible),html:root[data-terminal-flight] #app .scope-quick { visibility:hidden; }
+html:root[data-wall-idle] #app .scope-quick:not(:focus-visible) { visibility:hidden; }
 .scope-toggle i { width:26px; height:15px; border:1px solid var(--panel-border); border-radius:10px; display:flex; align-items:center; padding:2px; }
 .scope-toggle i::after { content:""; width:9px; height:9px; border-radius:50%; background:var(--muted); }
 .scope-toggle[aria-pressed=true] i { justify-content:flex-end; border-color:currentColor; }

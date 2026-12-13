@@ -54,7 +54,7 @@ test('long session releases completed source updates while newer work is queued'
   expect(retained, 'completed GeoJSON must be collectable before continuous updates stop').toBe(0);
 });
 
-for (const scene of ['map', 'terrain', 'terminal', 'netgraph', 'chronoscope'] as const) {
+for (const scene of ['map', 'terrain', 'terminal', 'netgraph', 'netgraph3d'] as const) {
   test(`long session resource sampling: ${scene}`, async ({ page }, info) => {
     test.skip(info.project.name !== 'desktop');
     test.setTimeout(150_000);
@@ -93,10 +93,14 @@ for (const scene of ['map', 'terrain', 'terminal', 'netgraph', 'chronoscope'] as
         (window as any).__sessionMap = (event as CustomEvent).detail.view.map;
       }, { once: true });
     });
-    const path = scene === 'terminal' ? '/terminal/' : scene === 'netgraph' ? '/netgraph/' : scene === 'chronoscope' ? '/chronoscope/' : '/';
+    const path = scene === 'terminal' ? '/terminal/' : scene.startsWith('netgraph') ? '/netgraph/' : '/';
     await page.goto(path);
-    const stage = page.locator(scene === 'netgraph' ? '#netgraph-stage' : scene === 'chronoscope' ? '#chronoscope-stage' : '#map');
+    const stage = page.locator(scene.startsWith('netgraph') ? '#netgraph-stage' : '#map');
     await expect(stage).toHaveAttribute('data-render-state', 'idle', { timeout: 15_000 });
+    if (scene === 'netgraph3d') {
+      await page.locator('#graph-3d-button').click();
+      await expect(stage).toHaveAttribute('data-view-mode', '3d');
+    }
     if (scene === 'terrain') {
       await page.locator('#terrain-shortcut').click();
       await expect(stage).toHaveAttribute('data-terrain3d', 'true');
@@ -157,7 +161,7 @@ for (const scene of ['map', 'terrain', 'terminal', 'netgraph', 'chronoscope'] as
       const dom = await cdp.send('Memory.getDOMCounters');
       samples.push({ sample, dom, heap: metrics.find(metric => metric.name === 'JSHeapUsedSize')?.value,
         ...await page.evaluate(() => ({ resources: (window as any).__sessionResources, timing: (window as any).__sessionTiming,
-          performanceEntries: performance.getEntries().length, stage: { ...document.querySelector<HTMLElement>('#map, #netgraph-stage, #chronoscope-stage')!.dataset } })) });
+          performanceEntries: performance.getEntries().length, stage: { ...document.querySelector<HTMLElement>('#map, #netgraph-stage')!.dataset } })) });
     }
     await expect.poll(() => page.evaluate(() => (window as any).__sessionTiming.delivered),
       { timeout: 20_000 }).toBe(480);
@@ -181,7 +185,7 @@ for (const scene of ['map', 'terrain', 'terminal', 'netgraph', 'chronoscope'] as
 
 test('long session background tabs close their feed and refresh once on return', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop');
-  for (const path of ['/', '/terminal/', '/netgraph/', '/chronoscope/']) {
+  for (const path of ['/', '/terminal/', '/netgraph/']) {
     let snapshots = 0;
     const countSnapshot = (request: import('@playwright/test').Request) => { if (new URL(request.url()).pathname === '/api/state') snapshots++; };
     page.on('request', countSnapshot);

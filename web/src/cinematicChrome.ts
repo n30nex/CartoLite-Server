@@ -16,15 +16,11 @@ export function mountCinematicDock(): void {
   }
   const graph = location.pathname.startsWith('/netgraph');
   const terminal = location.pathname.startsWith('/terminal');
-  const chrono = location.pathname.startsWith('/chronoscope');
-  const firehose = location.pathname.startsWith('/firehose');
-  const pachinko = location.pathname.startsWith('/pachinko');
-  const view = pachinko ? 'Pachinko' : firehose ? 'Firehose' : chrono ? 'Chronoscope' : graph ? 'Netgraph' : terminal ? 'Terminal' : 'Map';
-  const navigation = createViewNavigation(view, new Set((document.documentElement.dataset.extraPages ?? '').split(',')), false);
-  controls.prepend(navigation);
+  const view = graph ? 'Netgraph' : terminal ? 'Terminal' : 'Map';
+  const navigation = createViewNavigation(view, (document.documentElement.dataset.extraPages ?? '').split(',').includes('terminal'));
   const zoomControls = document.querySelector<HTMLElement>('.zoom-controls');
   if (zoomControls) controls.append(zoomControls);
-  if (!graph && !chrono && !firehose && !pachinko) {
+  if (!graph) {
     const display = document.createElement('button');
     display.id = 'display-shortcut'; display.type = 'button'; display.className = 'control-button'; display.textContent = '◐ Display';
     display.setAttribute('aria-label', 'Display settings');
@@ -51,18 +47,17 @@ export function mountCinematicDock(): void {
     document.addEventListener('keydown', event => {
       if (event.key !== '/' || event.defaultPrevented || event.isComposing || event.repeat ||
         event.ctrlKey || event.metaKey || event.altKey || document.hidden ||
-        document.querySelector('dialog[open]') || document.documentElement.hasAttribute('data-terminal-flight') ||
+        document.querySelector('dialog[open]') ||
         event.target instanceof Element && event.target.closest('input,textarea,select,[contenteditable]')) return;
       if (find.disabled || !find.getClientRects().length) return;
       event.preventDefault();
-      for (const group of navigation.querySelectorAll<HTMLDetailsElement>('details[open]')) group.open = false;
       if (find.getAttribute('aria-expanded') !== 'true') find.click();
       document.getElementById('node-search')?.focus();
     });
   }
   mountNetworkHelp(view);
   mountMobileDock(controls, navigation, view);
-  trackPanelHistory(controls, ['follow-ignore', 'about-dialog', 'experimental-options', 'labs-options', 'view-panel', 'layers-panel', 'find-panel', 'sound-panel', 'time-panel', 'box-panel', 'regions-panel', 'region-options', 'display-panel', 'follow-card', 'node-inspector-sheet']);
+  trackPanelHistory(controls, ['follow-ignore', 'about-dialog', 'view-panel', 'layers-panel', 'find-panel', 'sound-panel', 'regions-panel', 'region-options', 'display-panel', 'follow-card', 'node-inspector-sheet']);
   // One menu at a time, including the independently mounted display control.
   let closing = false;
   controls.addEventListener('click', event => {
@@ -77,14 +72,13 @@ export function mountCinematicDock(): void {
   });
 }
 
-/** Keep Back dismissal shared by the map, graph and Labs menus. */
+/** Keep Back dismissal shared by all three views. */
 export function trackPanelHistory(controls: HTMLElement, menuIDs: string[]): void {
   if (/CartoLiteAndroid\//.test(navigator.userAgent)) document.documentElement.dataset.nativeApp = 'true';
-  const openMenu = () => {
-    const id = menuIDs.find(id => { const panel=document.getElementById(id); return panel && !panel.hidden && panel.getClientRects().length; });
-    // Phone disclosures live inside one View sheet: Back dismisses that sheet.
-    return id && document.getElementById(id)?.closest('#view-panel') ? 'view-panel' : id;
-  };
+  const openMenu = () => menuIDs.find(id => {
+    const panel = document.getElementById(id);
+    return panel && !panel.hidden && panel.getClientRects().length;
+  });
   let closingHistory = false;
   let closingURL = location.href;
   let pendingNavigation: string | undefined;
@@ -101,7 +95,7 @@ export function trackPanelHistory(controls: HTMLElement, menuIDs: string[]): voi
   };
   const panelIDs = new Set(menuIDs), panelSelector = menuIDs.map(id => `#${id}`).join(',');
   const affectsPanel = (node: Node) => node instanceof Element && (panelIDs.has(node.id) || Boolean(panelSelector && node.querySelector(panelSelector)));
-  // Live captions and bucket counters replace text nodes frequently. They do
+  // Live counters replace text nodes frequently. They do
   // not change menu history and must not force panel layout measurements.
   const observer = new MutationObserver(records => {
     if (records.some(record => record.type === 'attributes'
@@ -127,10 +121,6 @@ export function trackPanelHistory(controls: HTMLElement, menuIDs: string[]): voi
     }
     const target = history.state?.cartolitePanel;
     for (const dialog of document.querySelectorAll('dialog[open]')) if (dialog.id !== target) (dialog as HTMLDialogElement).close();
-    for (const group of controls.querySelectorAll<HTMLDetailsElement>('.nav-group[open]')) if (group.querySelector('.nav-popover')?.id !== target) {
-      const restoreFocus = group.contains(document.activeElement); group.open = false;
-      if (restoreFocus) group.querySelector('summary')?.focus({ preventScroll:true });
-    }
     if (target !== 'region-options') document.querySelector('#region-filter[open]')?.removeAttribute('open');
     for(const button of controls.querySelectorAll<HTMLButtonElement>('button[aria-expanded="true"][aria-controls]')) {
       if(button.getAttribute('aria-controls') !== target) { button.click(); button.focus({ preventScroll:true }); }

@@ -152,7 +152,7 @@ test('pausing Follow stops a camera transition immediately', async ({ page }, in
   await expect(page.locator('#follow-card')).toHaveAttribute('data-state', 'held');
 });
 
-test('blocked browser storage does not prevent Map, Netgraph, or Labs startup', async ({ page }, info) => {
+test('blocked browser storage does not prevent startup in any view', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'storage behavior does not depend on viewport');
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -162,16 +162,14 @@ test('blocked browser storage does not prevent Map, Netgraph, or Labs startup', 
   await page.goto('/');
   await expect(page.locator('#status')).not.toHaveAttribute('data-state', 'loading');
   await expect(page.locator('#fatal')).toBeHidden();
-  const hasLabs = await page.locator('#labs-link').count() > 0;
   await page.locator('#layers-summary').click();
   await expect(page.locator('#layers-panel')).toBeVisible();
   await page.goto('/netgraph/');
   await expect(page.locator('#status')).not.toHaveAttribute('data-state', 'loading');
   await expect(page.locator('#fatal')).toBeHidden();
-  if (hasLabs) {
-    await page.goto('/labs/?demo=1');
-    await expect(page.locator('#labs-app')).toHaveAttribute('data-loading', 'false');
-    await expect(page.locator('#labs-fatal')).toBeHidden();
-  }
+  await page.goto('/terminal/');
+  await expect(page.locator('#status')).not.toHaveAttribute('data-state', 'loading');
+  await expect(page.locator('#fatal')).toBeHidden();
+  await expect(page.locator('#view-button')).toBeVisible();
   expect(errors).toEqual([]);
 });
