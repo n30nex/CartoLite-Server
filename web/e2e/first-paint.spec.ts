@@ -155,6 +155,31 @@ test.describe('@first-paint', () => {
   });
 });
 
+test('@first-paint picks unclustered stations beyond the visible disc without painting hit targets', async ({ page }) => {
+  const state = await visualFixture(page, 5);
+  state.nodes[1]!.lng += 4;
+  state.nodes[2]!.lng -= 4;
+  await page.addInitScript(() => {
+    window.addEventListener('cartolite-map-ready', e => {
+      const map = (e as CustomEvent).detail.view.map;
+      Object.assign(window, { stationTarget: () => {
+        if (!map.getLayer('node-hit') || map.getPaintProperty('node-hit', 'circle-opacity') !== 0) return null;
+        const feature = map.queryRenderedFeatures({ layers: ['nodes'] })
+          .find((f: {properties: {id: string}}) => f.properties.id === 'visual-a');
+        if (!feature) return null;
+        const { x, y } = map.project(feature.geometry.coordinates);
+        return { x, y };
+      } });
+    }, { once: true });
+  });
+  await page.goto('/');
+  const target = () => page.evaluate(() => (window as unknown as { stationTarget?: () => {x:number; y:number} | null }).stationTarget?.() ?? null);
+  await expect.poll(target).not.toBeNull();
+  const point = (await target())!;
+  await page.mouse.click(point.x + 16, point.y);
+  await expect(page.locator('#map')).toHaveAttribute('data-selected-node-id', 'visual-a');
+});
+
 test('@first-paint keeps lone stations selectable next to grouped nodes', async ({ page }, info) => {
   test.skip(info.project.name !== 'desktop', 'full-size overview');
   const state = await visualFixture(page, 5, false, 'clusters');

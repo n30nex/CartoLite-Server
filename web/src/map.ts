@@ -1634,7 +1634,7 @@ export class LiveMap {
     this.map.addLayer({
       id: SINGLE_HIT, type: 'circle', source: NODE_CLUSTER_SOURCE_ID,
       maxzoom: DETAIL_ZOOM - .15, filter: NODE_BASE_FILTER,
-      paint: { 'circle-radius': 14, 'circle-color': '#ffffff', 'circle-opacity': .001 },
+      paint: { 'circle-radius': 14, 'circle-opacity': 0, 'circle-stroke-width': 0, 'circle-stroke-opacity': 0 },
     });
     this.map.addLayer({
       id: 'clusters-glow',
@@ -1825,8 +1825,9 @@ export class LiveMap {
       filter: NODE_BASE_FILTER,
       paint: {
         'circle-radius': ['interpolate', ['linear'], ['zoom'], DETAIL_ZOOM, 22, 10, 24, 14, 26],
-        'circle-color': '#ffffff',
-        'circle-opacity': 0.001
+        // Keep the full picking radius in the feature index. Zero opacity lets
+        // the renderer skip shading thousands of overlapping 44 px targets.
+        'circle-opacity': 0, 'circle-stroke-width': 0, 'circle-stroke-opacity': 0
       }
     });
 
@@ -2484,7 +2485,10 @@ export function applyClusterVisibility(map: ClusterVisibilityMap, visible: boole
   const minimumNodeZoom = visible ? DETAIL_ZOOM - 0.15 : WORLD_ZOOM;
   for (const layerID of UNCLUSTERED_NODE_LAYER_IDS) {
     if (!map.getLayer(layerID)) continue;
-    map.setLayerZoomRange(layerID, minimumNodeZoom, 24);
+    // At overview scale the station disc and its observer stroke are enough.
+    // Keep selection, neighbours and full touch targets at every node zoom.
+    const decoration = layerID === NODE_GLOW_LAYER_ID || layerID === NODE_CORE_LAYER_ID;
+    map.setLayerZoomRange(layerID, decoration ? Math.max(6, minimumNodeZoom) : minimumNodeZoom, 24);
     changed = true;
   }
   return changed;
