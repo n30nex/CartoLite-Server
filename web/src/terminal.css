@@ -123,4 +123,4 @@ html:root[data-terminal][data-terminal-recovery="true"] :is(#view-panel,#layers-
  color:var(--ink);background:var(--panel-solid);border-color:var(--panel-border);
 }
 html:root[data-terminal][data-terminal-recovery="true"] #layers-panel > :is(header,.map-options-header) :is(button,strong,span) { color:#efffdf; }
-html:root .terminal-settings .terminal-contrast-note { color:#ffe0a0; }
+html:root .terminal-settings :is(.terminal-contrast-note,#terminal-hex-help) { color:#ffe0a0; }

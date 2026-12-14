@@ -3,7 +3,7 @@ import { LANGUAGE_EVENT, refreshLanguage, t } from './language';
 import { favourites } from './favourites';
 import { trafficNow } from './clock';
 import type { NodeV2 } from './types';
-import { relativeTime, roleLabel, type NodeSearchResult } from './nodeInspector';
+import { duplicateLocations, relativeTime, roleLabel, type NodeSearchResult } from './nodeInspector';
 
 /** Keep the same trigger and combobox when resizing or changing views. */
 export function mountNodeSearchControl(): void {
@@ -47,14 +47,22 @@ export function wireNodeSearch(options: {
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-autocomplete', 'list');
   input.setAttribute('aria-expanded', 'false');
-  results.setAttribute('aria-label', 'Matching nodes');
+  results.setAttribute('aria-label', t('Matching nodes'));
+  // Announce the size of the visible list, never every row on each clock tick.
+  results.removeAttribute('aria-live');
+  const status = document.createElement('span');
+  status.className = 'search-feedback';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-atomic', 'true');
+  status.translate = false;
+  results.before(status);
   let previousQuery = '', previousResults = '';
   input.enterKeyHint = 'search';
   input.autocapitalize = 'off';
   const hint = document.createElement('p');
   hint.className = 'search-guide';
   hint.id = results.id + '-hint';
-  hint.textContent = 'Type part of a public node name.';
+  hint.textContent = 'Type part of a public node name. Use the arrow keys to choose and Enter to inspect.';
   input.setAttribute('aria-describedby', hint.id);
   results.before(hint);
 
@@ -99,8 +107,16 @@ export function wireNodeSearch(options: {
     const matches = hasQuery && !waiting ? options.search(input.value, activeFilters ? accept : undefined) : [];
     if (hint.hidden !== hasQuery) hint.hidden = hasQuery;
     if (input.getAttribute('aria-expanded') !== String(matches.length > 0)) input.setAttribute('aria-expanded', String(matches.length > 0));
-    const rows = matches.map(({ node }) => [node.id, node.label, `${roleLabel(node.role)} · ${relativeTime(node.lastSeen)}`]);
-    const signature = JSON.stringify([input.value, caption, waiting, rows]);
+    const locations = duplicateLocations(matches.map(match => match.node));
+    const rows = matches.map(({ node }) => [node.id, node.label,
+      [roleLabel(node.role), node.observer && t('observer'), relativeTime(node.lastSeen)].filter(Boolean).join(' · '),
+      locations.get(node.id)]);
+    const message = !hasQuery ? '' : matches.length ? t('Results shown') + ' · ' + matches.length
+      : t(waiting ? 'Loading nodes…'
+        : saved?.size === 0 ? 'Open a node and tap ☆ to save it here.'
+        : activeFilters ? 'No matching nodes. Try clearing a filter.' : 'No matching public labels. Try a shorter name.');
+    if (status.textContent !== message) status.textContent = message;
+    const signature = JSON.stringify([input.value, caption, message, rows]);
     if (signature === previousResults) {
       const active = results.querySelector<HTMLElement>('[aria-selected="true"]');
       if (active) input.setAttribute('aria-activedescendant', active.id);
@@ -115,9 +131,7 @@ export function wireNodeSearch(options: {
     results.replaceChildren();
     if (hasQuery && matches.length === 0) {
       const empty = document.createElement('p');
-      empty.textContent = t(waiting ? 'Loading nodes…'
-        : saved?.size === 0 ? 'Open a node and tap ☆ to save it here.'
-        : activeFilters ? 'No matching nodes. Try clearing a filter.' : 'No matching public labels. Try a shorter name.');
+      empty.textContent = message;
       results.append(empty);
     }
     for (const [index, { node }] of matches.entries()) {
@@ -133,6 +147,7 @@ export function wireNodeSearch(options: {
       button.setAttribute('aria-selected', String(active));
       if (active) input.setAttribute('aria-activedescendant', button.id);
       const label = document.createElement('strong');
+      label.dir = 'auto';
       const needle = input.value.trim().toLocaleLowerCase();
       const folded = node.label.toLocaleLowerCase();
       const offset = folded.indexOf(needle);
@@ -157,6 +172,13 @@ export function wireNodeSearch(options: {
       const context = document.createElement('span');
       context.textContent = rows[index]![2]!;
       button.append(label, context);
+      const location = rows[index]![3];
+      if (location) {
+        const position = document.createElement('span');
+        position.className = 'station-position';
+        position.textContent = location;
+        button.append(position);
+      }
       button.addEventListener('click', () => options.select(node.id));
       results.append(button);
     }
@@ -165,7 +187,10 @@ export function wireNodeSearch(options: {
   };
 
   refreshLanguage();
-  window.addEventListener(LANGUAGE_EVENT, render);
+  window.addEventListener(LANGUAGE_EVENT, () => {
+    results.setAttribute('aria-label', t('Matching nodes'));
+    render();
+  });
   filters.addEventListener('change', render);
   reset.addEventListener('click', () => {
     role.value = ''; scope.value = ''; filters.open = false;

@@ -49,7 +49,9 @@ main > #find-control {
 #find-panel .find-filters summary { padding-inline: 6px; }
 #find-panel .node-search-results:empty { display: none; }
 #find-panel .node-search-results { min-height: 60px; }
-#find-panel header label, #find-panel .search-guide {
+#find-panel .node-search-result { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+#find-panel .node-search-result .station-position { font-variant-numeric: tabular-nums; color: var(--secondary); }
+#find-panel header label, #find-panel .search-guide, #find-panel .search-feedback {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   clip-path: inset(50%); white-space: nowrap; overflow: hidden;
 }

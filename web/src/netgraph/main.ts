@@ -9,7 +9,7 @@ import { mountRegionControls } from './regionControls';
 import { mountGraphFollow } from './follow';
 import { mountGraphCamera } from './cameraControls';
 import { LinkProfile } from '../linkProfile';
-import { createRouteInspector } from './routeInspector';
+import { createRouteInspector, routeInspectorChanged } from './routeInspector';
 import { mountSoundPreview } from '../soundPreview';
 import { requestedNode, rememberNode, replaceInspector } from '../selection';
 import { mountCinematicDock } from '../cinematicChrome';
@@ -102,7 +102,7 @@ async function start(): Promise<void> {
   let minuteTimer: number | undefined;
   let selectNode: (nodeID: string | null, focus?: boolean) => void = () => undefined;
   let selectRoutes: (ids: string[], focus?: boolean) => void = () => undefined;
-  let syncCamera = (): void => undefined;
+  let syncCamera = (_cameraOnly = false): void => undefined;
   let syncRegions = (): void => undefined;
   let refreshPreview = (): void => undefined;
   let refreshSearch = (): void => undefined;
@@ -118,14 +118,17 @@ async function start(): Promise<void> {
       },
       onRouteSelect(ids) { selectRoutes(ids, true); },
       onViewChange() { syncCamera(); },
+      onCameraChange() { syncCamera(true); },
     });
     renderer = graph;
     const updateCamera = mountGraphCamera(graph);
     const graphControls = [findButton, resetButton, zoomInButton, zoomOutButton, routeWindow, required<HTMLButtonElement>('graph-3d-button')];
     for (const control of graphControls) control.disabled = true;
     updateCamera();
-    syncCamera = () => {
-      updateCamera(); syncRegions();
+    syncCamera = (cameraOnly = false) => {
+      updateCamera();
+      if (cameraOnly) return;
+      syncRegions();
       const focus = document.querySelector<HTMLSelectElement>('.graph-focus select');
       if (focus && stage.dataset.focusMode) focus.value = stage.dataset.focusMode;
     };
@@ -250,7 +253,7 @@ async function start(): Promise<void> {
 
     window.addEventListener(LANGUAGE_EVENT, () => {
       updateStatus();
-      if (selectedNodeID) renderInspector();
+      if (selectedNodeID || selectedRouteIDs.length) renderInspector();
     });
     liveStore.subscribe((state, changes) => {
       graph.render(state, changes);
@@ -258,7 +261,10 @@ async function start(): Promise<void> {
       if (changes?.reset || changes?.routes?.length || changes?.nodes?.length) updateSummary();
       updateStatus();
       if (!changes) return;
-      if (selectedRouteIDs.length && (changes.reset || changes.routes?.length || changes.nodes?.length)) { renderInspector(); return; }
+      if (selectedRouteIDs.length) {
+        if (routeInspectorChanged(selectedRouteIDs, changes, id => graph.getRoute(id))) renderInspector();
+        return;
+      }
       if (!selectedNodeID) return;
       const selectedNodeChanged = changes.nodes?.some((node) => node.id === selectedNodeID) ?? false;
       const adjacentRouteChanged = changes.routes?.some((route) => route.fromId === selectedNodeID || route.toId === selectedNodeID) ?? false;
@@ -357,12 +363,10 @@ async function start(): Promise<void> {
     updateCamera();
     app.dataset.loading = 'false';
 
-    let wasHidden = document.hidden;
     document.addEventListener('visibilitychange', () => {
       graph.setPaused(document.hidden);
       routeSonifier.setPaused(document.hidden);
       if (document.hidden) {
-        wasHidden = true;
         releaseScreenAwake();
         return;
       }
@@ -370,15 +374,10 @@ async function start(): Promise<void> {
       graph.refreshRouteWindow();
       updateSummary();
       if (selectedNodeID || selectedRouteIDs.length) renderInspector();
-      if (wasHidden) {
-        wasHidden = false;
-        void liveFeed.resume();
-      }
     });
     window.addEventListener('pageshow', (event) => {
       if (!event.persisted) return;
       void requestScreenAwake();
-      void liveFeed.resume();
     });
     window.addEventListener('online', () => {
       void requestScreenAwake();
@@ -499,9 +498,12 @@ function renderTooltip(node: NodeV2 | null, point?: { x: number; y: number }): v
   const details = document.createElement('span');
   details.textContent = `${roleLabel(node.role)} · ${relativeTime(node.lastSeen)}`;
   tooltip.append(title, details);
-  tooltip.style.left = `${clamp(point.x, 8, stage.clientWidth - 180)}px`;
-  tooltip.style.top = `${clamp(point.y, 60, stage.clientHeight - 8)}px`;
   tooltip.hidden = false;
+  const width = tooltip.offsetWidth, height = tooltip.offsetHeight;
+  const left = point.x + width + 18 > stage.clientWidth ? point.x - width - 10 : point.x + 10;
+  const top = point.y < height + 18 ? point.y + 10 : point.y - height - 10;
+  tooltip.style.left = `${clamp(left, 8, stage.clientWidth - width - 8)}px`;
+  tooltip.style.top = `${clamp(top, 8, stage.clientHeight - height - 8)}px`;
 }
 
 function pulseSound(notes: number): void {

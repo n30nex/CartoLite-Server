@@ -36,9 +36,9 @@ export function terminalInk(r: number, g: number, b: number, alpha = 255): numbe
   return 2;
 }
 
-export function characterCells(image: Pick<ImageData, 'data' | 'width' | 'height'>, ascii: boolean, palette?: Record<number,string>) {
-  const { data, width, height } = image;
-  const columns = Math.floor(width / 2), rows = Math.floor(height / 4);
+// Reuse one bounded workspace per Terminal. Empty regions dominate most
+// packet frames, so clear and draw only the cells lit in the previous pass.
+function packetGrid(columns: number, rows: number, palette?: Record<number,string>) {
   const glyphs: string[] = new Array(columns * rows).fill(' '), hot = [...glyphs];
   const colors = new Uint8Array(glyphs.length), energy = new Uint8Array(glyphs.length);
   const strengths = new Float32Array(8), kinds = new Uint8Array(8);
@@ -46,16 +46,34 @@ export function characterCells(image: Pick<ImageData, 'data' | 'width' | 'height
     const rgb=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));const peak=Math.max(1,...rgb);
     return {id:Number(id),rgb:rgb.map(channel=>channel/peak)};
   }):undefined;
+  return { columns, rows, glyphs, hot, colors, energy, strengths, kinds, inks, palette, lit: [] as number[] };
+}
+
+export function characterCells(image: Pick<ImageData, 'data' | 'width' | 'height'>, ascii: boolean, palette?: Record<number,string>, previous?: ReturnType<typeof packetGrid>) {
+  const { data, width, height } = image;
+  const columns = Math.floor(width / 2), rows = Math.floor(height / 4);
+  const cells = previous && previous.columns === columns && previous.rows === rows && previous.palette === palette
+    ? previous : packetGrid(columns, rows, palette);
+  const { glyphs, hot, colors, energy, strengths, kinds, inks, lit } = cells;
+  for (const i of lit) {
+    colors[i] = energy[i] = 0;
+    glyphs[i] = hot[i] = ' ';
+  }
+  lit.length = 0;
   for (let y = 0; y < rows; y++) for (let x = 0; x < columns; x++) {
+    const a = (y * 4 * width + x * 2) * 4 + 3, stride = width * 4;
+    if (!(data[a]! | data[a+4]! | data[a+stride]! | data[a+stride+4]! |
+          data[a+2*stride]! | data[a+2*stride+4]! | data[a+3*stride]! | data[a+3*stride+4]!)) continue;
     let mask = 0, white = 0, color = 2, peak = 0, colourPeak = 0, count = 0;
     for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 2; dx++) {
       const p = ((y*4+dy)*width+x*2+dx)*4;
       let k = terminalInk(data[p]!, data[p+1]!, data[p+2]!, data[p+3]!);
       if(k && inks) {
         const peak=Math.max(1,data[p]!,data[p+1]!,data[p+2]!);
+        const r=data[p]!/peak, g=data[p+1]!/peak, b=data[p+2]!/peak;
         let distance=Infinity;
         for(const ink of inks) {
-          const d=ink.rgb.reduce((sum,v,i)=>sum+(data[p+i]!/peak-v)**2,0);
+          const d=(r-ink.rgb[0]!)**2+(g-ink.rgb[1]!)**2+(b-ink.rgb[2]!)**2;
           if(d<distance){distance=d;k=ink.id;}
         }
       }
@@ -71,9 +89,10 @@ export function characterCells(image: Pick<ImageData, 'data' | 'width' | 'height
     }
     const cell = y * columns + x;
     if(!mask) continue;
+    lit.push(cell);
     colors[cell] = color; energy[cell]=Math.min(255,Math.ceil(peak/16)*16);
     glyphs[cell] = ascii ? (count<3 ? '*' : count<6 ? '+' : '#') : String.fromCharCode(0x2800+mask);
     if(white) hot[cell] = ascii ? '*' : String.fromCharCode(0x2800+white);
   }
-  return { glyphs, hot, colors, energy, columns, rows };
+  return cells;
 }

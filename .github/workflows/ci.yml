@@ -414,6 +414,13 @@ jobs:
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: polish-playwright-report
         run: bash ../scripts/browser-ci.sh visual-polish.spec.ts theme-cohesion.spec.ts --retries 0 --output polish-test-results
+      - name: Compare synthetic scenes with the previous release
+        if: matrix.suite == 'audit' && github.repository == 'n30nex/CartoLite-Server'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          python3 scripts/compare-release-scenes.py n30nex/CartoLite-Server v0.20.0
+          4a088bec152891ff55c205bbb4e6db50aceeee0f84826cd6d2286699ae72e468
       - name: Preserve visual polish evidence
         if: always() && matrix.suite == 'audit'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -422,6 +429,7 @@ jobs:
           path: |
             web/polish-test-results/
             web/polish-playwright-report/
+            web/release-comparison/
       - name: Long-session resource and background checks
         if: matrix.suite == 'sessions'
         working-directory: web

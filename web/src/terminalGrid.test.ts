@@ -15,6 +15,30 @@ describe('Terminal presentation', () => {
     data.fill(0); data.set([255,255,255,255],7*4);
     expect(characterCells({data,width:2,height:4}, false).glyphs).toEqual(['⢀']);
   });
+  it('reuses only compatible packet grids and clears stale highlights even after a fully transparent frame', () => {
+    const data = new Uint8ClampedArray(4 * 8 * 4);
+    const frame = { data, width: 4, height: 8 };
+    const palette = { 2: '#ffffff', 5: '#ffff00' };
+    data.set([255,255,255,255]);
+    data.set([255,255,0,255],data.length-4);
+    const first = characterCells(frame, false, palette);
+    expect(first.lit).toEqual([0,3]);
+    expect(first.hot[0]).toBe('⠁');
+    expect(first.colors[3]).toBe(5);
+    data.fill(0);
+    const cleared = characterCells(frame, false, palette, first);
+    expect(cleared).toBe(first);
+    expect(cleared.lit).toEqual([]);
+    expect(cleared.hot).toEqual([' ',' ',' ',' ']);
+    expect(cleared.glyphs).toEqual(cleared.hot);
+    expect([...cleared.energy,...cleared.colors].every(x => x === 0)).toBe(true);
+    data.set([255,255,0,255], 8);
+    const next = characterCells(frame, true, palette, cleared);
+    expect(next.glyphs).toEqual([' ','*',' ',' ']);
+    expect(next.lit).toEqual([1]);
+    expect(characterCells(frame, true, { 7: '#ffff00' }, next).colors[1]).toBe(7);
+    expect(characterCells({ ...frame, width: 8, height: 4 }, true, palette, next)).not.toBe(next);
+  });
   it('keeps packet categories coloured even when their light is faint', () => {
     expect(terminalInk(3,6,9)).toBe(0); expect(terminalInk(8,20,90)).toBe(7);
     expect([terminalInk(77,231,196),terminalInk(255,209,90),terminalInk(255,117,181),terminalInk(120,207,255),terminalInk(167,139,250)]).toEqual([4,5,6,7,8]);

@@ -56,6 +56,58 @@ test.describe('UI audit', () => {
     await expect(page.locator('.node-search-result').first()).toContainText('Visual Alpha');
   });
 
+  test('Find and Ignore distinguish duplicate names and preserve a keyboard target across updates', async ({ page }, info) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const state = await visualFixture(page);
+    state.nodes[0]!.label = state.nodes[1]!.label = 'North';
+    await page.addInitScript(() => {
+      localStorage.setItem('cartolite:follow-ignore:v1', JSON.stringify(['visual-a', 'visual-b']));
+    });
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('data-fixture-stream', 'ready');
+    await page.locator('#find-button').click();
+    const input = page.locator('#node-search');
+    await input.fill('North');
+    await expect(page.locator('#find-panel .search-feedback')).toHaveText('Results shown · 2');
+    const options = page.locator('#node-search-results');
+    await expect(options.locator('.station-position')).toHaveCount(2);
+    await expect(options.locator('[data-node-id="visual-b"]')).toContainText('43.5100, -80.2300');
+    await input.press('ArrowDown');
+    await expect(options.locator('[aria-selected="true"]')).toHaveCount(1);
+    expect(await options.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.screenshot({ path: info.outputPath('duplicate-stations.png') });
+    await input.press('Escape');
+    await expect(page.locator('#find-button')).toBeFocused();
+
+    await page.locator('#follow-button').click();
+    await page.locator('#follow-ignore-button').click();
+    const dialog = page.locator('#follow-ignore');
+    const target = dialog.getByRole('button', { name: /Allow .*North.*43\.5100/ });
+    await target.focus();
+    const replaceList = (ids: string[]) => page.evaluate(next => {
+      const key = 'cartolite:follow-ignore:v1';
+      localStorage.setItem(key, JSON.stringify(next));
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+    }, ids);
+    await replaceList(['visual-b', 'visual-a']);
+    await expect(target).toBeFocused();
+    await page.evaluate(() => {
+      Object.defineProperty(window.visualViewport!, 'height', { configurable: true, value: 340 });
+      Object.defineProperty(window.visualViewport!, 'offsetTop', { configurable: true, value: 0 });
+      window.visualViewport!.dispatchEvent(new Event('resize'));
+    });
+    await expect.poll(() => dialog.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= 340 && el.scrollWidth <= el.clientWidth + 1;
+    })).toBe(true);
+    await replaceList(['visual-a']);
+    await expect(dialog.getByRole('button', { name: 'Done' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('#follow-ignore-button')).toBeFocused();
+    await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-opened', '1');
+  });
+
   for (const path of ['/', '/netgraph/', '/terminal/']) test(`Find reflects a newly connected node while staying open ${path}`, async ({ page }) => {
     await visualFixture(page); await page.goto(path);
     await expect(page.locator('html')).toHaveAttribute('data-fixture-stream', 'ready');

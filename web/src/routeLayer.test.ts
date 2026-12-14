@@ -1,8 +1,19 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Feature, LineString } from 'geojson';
-import { collapseCollinearPositions, historicalRouteVertices, terrainRefreshInterval, routeMayIntersectView, STROKE_VERTEX_FLOATS, terrainBatchSampler } from './routeLayer';
+import { HistoricalRouteLayer, collapseCollinearPositions, historicalRouteVertices, terrainRefreshInterval, routeMayIntersectView, STROKE_VERTEX_FLOATS, terrainBatchSampler } from './routeLayer';
 
 describe('historical route WebGL geometry', () => {
+  it('does not compile or allocate strokes for a hidden history layer', () => {
+    const layer = new HistoricalRouteLayer();
+    const gl = { createShader: vi.fn(), createBuffer: vi.fn() };
+    const map = { on: vi.fn(), off: vi.fn(), getTerrain: () => null, getContainer: () => document.createElement('div') };
+    const args = [map, gl] as unknown as Parameters<HistoricalRouteLayer['onAdd']>;
+    layer.onAdd(...args);
+    layer.render(args[1], {} as Parameters<HistoricalRouteLayer['render']>[1]);
+    layer.onRemove(...args);
+    expect(gl.createShader).not.toHaveBeenCalled();
+    expect(gl.createBuffer).not.toHaveBeenCalled();
+  });
   it('only throttles terrain work during auto or economy motion', () => {
     expect(terrainRefreshInterval(true, 'economy')).toBeGreaterThan(terrainRefreshInterval(true, 'auto'));
     expect(terrainRefreshInterval(true, 'auto')).toBeGreaterThan(200);

@@ -47,6 +47,7 @@ export class LiveFeed {
   #recoveryTimer?: number;
   #recoveryFailures = 0;
   #stopped = false;
+  #suspended = false;
 
   readonly #handlers: LiveFeedHandlers;
 
@@ -58,7 +59,10 @@ export class LiveFeed {
 
   start(): void {
     if (this.#source || this.#stopped || this.#recovering || this.#recoveryTimer !== undefined) return;
+    this.#suspended = document.hidden;
     document.addEventListener('visibilitychange', this.#visibilityChanged);
+    window.addEventListener('pagehide', this.#pageHidden);
+    window.addEventListener('pageshow', this.#pageShown);
     this.#connect();
   }
 
@@ -66,6 +70,8 @@ export class LiveFeed {
     this.#stopped = true;
     this.#cancelRecovery();
     document.removeEventListener('visibilitychange', this.#visibilityChanged);
+    window.removeEventListener('pagehide', this.#pageHidden);
+    window.removeEventListener('pageshow', this.#pageShown);
     if (this.#recoveryTimer !== undefined) window.clearTimeout(this.#recoveryTimer);
     this.#recoveryTimer = undefined;
     this.#closeSource();
@@ -75,21 +81,37 @@ export class LiveFeed {
     return this.#requestRecovery();
   }
 
+  // A cached page can get pagehide before visibilitychange, and can be
+  // restored in either order. Exactly one transition owns the fresh cursor.
+  #pageHidden = (event: PageTransitionEvent): void => {
+    if (event.persisted) this.#suspend();
+  };
+
+  #pageShown = (event: PageTransitionEvent): void => {
+    if (event.persisted) this.#visibilityChanged();
+  };
+
   #visibilityChanged = (): void => {
-    if (!document.hidden) {
+    if (document.hidden) this.#suspend();
+    else if (this.#suspended) {
+      this.#suspended = false;
       void this.#requestRecovery();
-      return;
     }
+  };
+
+  #suspend(): void {
+    if (this.#suspended) return;
+    this.#suspended = true;
     this.#cancelRecovery();
     // Rendering/audio are already paused by each view. Stop their data work as
     // well: a fresh snapshot on return replaces the hidden interval, silently.
     if (this.#recoveryTimer !== undefined) window.clearTimeout(this.#recoveryTimer);
     this.#recoveryTimer = undefined;
     this.#closeSource();
-  };
+  }
 
   #connect(): void {
-    if (this.#source || this.#stopped || document.hidden) return;
+    if (this.#source || this.#stopped || this.#suspended || document.hidden) return;
     this.#replayThrough = this.#seq;
     const cursor = new URLSearchParams({ bootId: this.#bootId, after: String(this.#seq) });
     const source = new EventSource(`/api/events?${cursor.toString()}`, { withCredentials: true });
@@ -187,7 +209,7 @@ export class LiveFeed {
   }
 
   #requestRecovery(): Promise<void> {
-    if (this.#stopped || document.hidden) return Promise.resolve();
+    if (this.#stopped || this.#suspended || document.hidden) return Promise.resolve();
     if (this.#recovering) return this.#recovering;
     if (this.#recoveryTimer !== undefined) window.clearTimeout(this.#recoveryTimer);
     this.#recoveryTimer = undefined;
@@ -225,7 +247,7 @@ export class LiveFeed {
   }
 
   #scheduleRecovery(): void {
-    if (this.#stopped || document.hidden || this.#recoveryTimer !== undefined) return;
+    if (this.#stopped || this.#suspended || document.hidden || this.#recoveryTimer !== undefined) return;
     const delay = Math.min(10_000, 500 * (2 ** Math.min(this.#recoveryFailures, 5)));
     this.#recoveryTimer = window.setTimeout(() => {
       this.#recoveryTimer = undefined;

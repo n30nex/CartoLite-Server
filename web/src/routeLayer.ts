@@ -75,7 +75,8 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
   onAdd(map: MapLibreMap, gl: GL): void {
     this.#map = map;
     this.#gl = gl;
-    this.#resources = this.#program(gl, false);
+    // Hidden history must not force WebKit to compile or synchronously link
+    // the stroke shaders before the first station frame.
     this.#solidFailed = false;
     this.#addListeners(map);
   }
@@ -194,7 +195,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
       // there is new geometry to upload. Camera/DEM changes queue a follow-up.
       const matrix = this.#hiddenMatrix;
       this.#hiddenMatrix = undefined;
-      if (matrix && this.#resources && !this.#moving && !this.#map.isMoving()) {
+      if (matrix && !this.#moving && !this.#map.isMoving()) {
         this.#startUpload(matrix, true);
         return;
       }
@@ -244,7 +245,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
   }
 
   async #upload(matrix: readonly number[], outsideRender: boolean): Promise<void> {
-    if (!this.#map || !this.#gl || !this.#resources) return;
+    if (!this.#map || !this.#gl) return;
     const map = this.#map;
     // Only consume refreshes known at the start. A tile arriving during a
     // yielded build still needs a pass over the finished scene.
@@ -404,7 +405,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     });
   }
   render(gl: GL, options: CustomRenderMethodInput): void {
-    if (!this.#resources || !this.#map) return;
+    if (!this.#map || this.#gl !== gl) return;
     if (!this.#visible) {
       this.#hiddenMatrix = this.#map.getTerrain() ? Array.from(options.defaultProjectionData.mainMatrix) : undefined;
       return;
@@ -471,7 +472,10 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     if (solid && !this.#solid && !this.#solidFailed) {
       try { this.#solid = this.#program(gl, true); } catch { this.#solidFailed = true; }
     }
-    const { program, uniforms, attributes } = solid && this.#solid ? this.#solid : this.#resources;
+    // Dense solid overviews can use the fast program alone. The normal
+    // program is retained once a pattern, detailed view or fallback needs it.
+    const { program, uniforms, attributes } = solid && this.#solid ? this.#solid
+      : (this.#resources ??= this.#program(gl, false));
     const depth = gl.isEnabled(gl.DEPTH_TEST);
     const cull = gl.isEnabled(gl.CULL_FACE);
     const depthMask = gl.getParameter(gl.DEPTH_WRITEMASK) as boolean;

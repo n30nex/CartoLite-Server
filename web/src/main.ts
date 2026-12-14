@@ -401,26 +401,18 @@ async function start(): Promise<void> {
       renderNodeSearch();
       nodeSearch.focus();
     });
-    let wasHidden = document.hidden;
     document.addEventListener('visibilitychange', () => {
       animator?.setPaused(document.hidden || !uiPreferences.livePackets);
       sonifier?.setPaused(document.hidden || !uiPreferences.livePackets);
       if (document.hidden) {
-        wasHidden = true;
         pauseLiveFollow();
         releaseScreenAwake();
         return;
       }
       void requestScreenAwake();
-      if (wasHidden) {
-        wasHidden = false;
-        void feed?.resume();
-      }
     });
     window.addEventListener('pageshow', (event) => {
-      if (!event.persisted) return;
-      void requestScreenAwake();
-      void feed?.resume();
+      if (event.persisted) void requestScreenAwake();
     });
     window.addEventListener('online', () => {
       void requestScreenAwake();

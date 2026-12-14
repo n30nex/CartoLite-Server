@@ -31,7 +31,8 @@ export function terminalControls(initial: TerminalProfile, change: (value: Termi
     </details>
     <details class="terminal-colours"><summary>Element colours</summary>
       <label>Element<select aria-label="Terminal colour element">${[...new Set(Object.values(TERMINAL_COLOURS).map(v=>v[0]))].map(group=>`<optgroup label="${group}">${Object.entries(TERMINAL_COLOURS).filter(([,v])=>v[0]===group).map(([id,v])=>`<option value="${id}">${v[1]}</option>`).join('')}</optgroup>`).join('')}</select></label>
-      <div class="terminal-colour-inputs"><input type="color" aria-label="Terminal element colour"><input type="text" aria-label="Terminal colour hex" maxlength="7" spellcheck="false" pattern="#[0-9a-fA-F]{6}"></div>
+      <div class="terminal-colour-inputs"><input type="color" aria-label="Terminal element colour"><input type="text" aria-label="Terminal colour hex" aria-describedby="terminal-hex-help" maxlength="7" spellcheck="false" autocapitalize="off" autocomplete="off" pattern="#[0-9a-fA-F]{6}"></div>
+      <p id="terminal-hex-help" role="status" hidden>Use six hexadecimal digits after #, for example #55ffff.</p>
       ${slider('hue','Hue',0,360,1)}${slider('saturation','Saturation',0,100,1)}${slider('lightness','Lightness',0,100,1)}
       <button type="button" data-reset-colour>Reset this colour</button>
     </details>`;
@@ -47,17 +48,27 @@ export function terminalControls(initial: TerminalProfile, change: (value: Termi
   const element = settings.querySelector<HTMLSelectElement>('[aria-label="Terminal colour element"]')!;
   const colour = settings.querySelector<HTMLInputElement>('[type=color]')!;
   const hex = settings.querySelector<HTMLInputElement>('[aria-label="Terminal colour hex"]')!;
+  const hexHelp = settings.querySelector<HTMLElement>('#terminal-hex-help')!;
+  function validateHex(valid: boolean) {
+    hex.setAttribute('aria-invalid', String(!valid));
+    hexHelp.hidden = valid;
+    hex.setCustomValidity(valid ? '' : hexHelp.textContent ?? '');
+  }
   const channels = ['hue','saturation','lightness'] as const;
   let hsl: number[] = [0,0,0];
+  function syncChannel(key: typeof channels[number], i: number) {
+    const input = settings.querySelector<HTMLInputElement>(`[data-terminal="${key}"]`)!;
+    const reading = String(hsl[i]) + (i === 0 ? '°' : '%');
+    input.value = String(hsl[i]);
+    input.setAttribute('aria-valuetext', reading);
+    settings.querySelector<HTMLOutputElement>(`[data-value="${key}"]`)!.value = reading;
+  }
   function syncColour() {
     const key=element.value as TerminalColour;
-    colour.value=hex.value=current.colours[key]; hex.setCustomValidity('');
+    colour.value=hex.value=current.colours[key]; validateHex(true);
     settings.style.setProperty('--chosen-ink', colour.value);
     hsl=colourHSL(colour.value);
-    channels.forEach((key,i)=>{
-      settings.querySelector<HTMLInputElement>(`[data-terminal="${key}"]`)!.value=String(hsl[i]);
-      settings.querySelector<HTMLOutputElement>(`[data-value="${key}"]`)!.value=String(hsl[i])+(i===0?'°':'%');
-    });
+    channels.forEach(syncChannel);
   }
   function sync(profile: TerminalProfile) {
     current=profile;
@@ -70,7 +81,8 @@ export function terminalControls(initial: TerminalProfile, change: (value: Termi
       const key=output.dataset.value as keyof TerminalProfile;
       if(!(key in current))continue;
       const value=Number(current[key]);
-      output.value=['mapBrightness','labelBrightness','liveGlow','uiScale'].includes(key)?`${Math.round(value*100)}%`:key==='fontSize'?`${value}px`:String(value);
+      output.value = ['mapBrightness','labelBrightness','liveGlow','uiScale'].includes(key)?`${Math.round(value*100)}%`:key==='fontSize'?`${value}px`:String(value);
+      settings.querySelector<HTMLInputElement>(`[data-terminal="${key}"]`)!.setAttribute('aria-valuetext', output.value);
     }
     updateTerminalPreview(settings, current);
     const sample = settings.querySelector<HTMLElement>('.terminal-type-sample')!;
@@ -81,7 +93,7 @@ export function terminalControls(initial: TerminalProfile, change: (value: Termi
   function update(value: TerminalProfile, keepHsl=false) {
     const held=[...hsl]; sync(normalizeTerminal(value)); change(current);
     // Keep hue/saturation adjustable through grey and black: RGB cannot retain them.
-    if(keepHsl){hsl=held;channels.forEach((key,i)=>{settings.querySelector<HTMLInputElement>(`[data-terminal="${key}"]`)!.value=String(hsl[i]); settings.querySelector<HTMLOutputElement>(`[data-value="${key}"]`)!.value=String(hsl[i])+(i===0?'°':'%');});}
+    if (keepHsl) { hsl = held; channels.forEach(syncChannel); }
   }
   for (const button of settings.querySelectorAll<HTMLButtonElement>('[data-phosphor]')) {
     button.addEventListener('click', () => update(terminalPreset(button.dataset.phosphor as TerminalPreset)));
@@ -96,7 +108,7 @@ export function terminalControls(initial: TerminalProfile, change: (value: Termi
     } else if(key) update({...current,[key]:Number(input.value)});
     else if(input===colour || input===hex) {
       if(/^#[0-9a-f]{6}$/i.test(input.value))update({...current,colours:{...current.colours,[element.value]:input.value}});
-      else hex.setCustomValidity('Use six hexadecimal digits, for example #55ffff.');
+      else validateHex(false);
     }
   });
   settings.addEventListener('change',event=>{

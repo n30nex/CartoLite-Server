@@ -267,6 +267,7 @@ export class LiveMap {
   private renderEpoch = 0;
   private renderingScheduled = false;
   private afterFirstPaint?: () => void;
+  private firstStationSource?: () => string;
   private renderingSources = new Set<string>();
   #layersReady = false;
 
@@ -453,6 +454,10 @@ export class LiveMap {
       return;
     }
 
+    // Only local changes need new neighbour geometry and selection filters.
+    const selected = this.#selectedNodeID;
+    let focusChanged = Boolean(selected && changes?.nodes?.some(node =>
+      node.id === selected || this.#neighborNodeIDs.includes(node.id)));
     const heatNodeIDs = new Set<string>();
     const routeFeatureIDs = new Set(changes?.routeGeometry ?? []);
     if (changes?.nodes?.length) {
@@ -488,6 +493,8 @@ export class LiveMap {
       const routeIDs: string[] = [];
       for (const route of changes.routes) {
         const previous = this.#routesByID.get(route.id);
+        if (selected && (route.fromId === selected || route.toId === selected ||
+          previous?.fromId === selected || previous?.toId === selected)) focusChanged = true;
         if (!previous || previous.fromId !== route.fromId || previous.toId !== route.toId) {
           if (previous) this.#unindexRoute(previous);
           this.#indexRoute(route);
@@ -509,7 +516,7 @@ export class LiveMap {
       if (this.#heatmapVisible) this.#updateHeatFeatures([...heatNodeIDs]);
       else this.#heatDataDirty = true;
     }
-    if (changes?.nodes?.length || changes?.routes?.length || routeFeatureIDs.size > 0) {
+    if (focusChanged) {
       this.#updateFocusData();
       if (this.#hoveredRouteID && !this.#isSelectedRouteInspectable(this.#hoveredRouteID)) this.#clearRouteInspection();
       if (this.#selectedNodeID) this.#applyFocusState(false);
@@ -535,7 +542,13 @@ export class LiveMap {
     // when the user enables clusters. A reset invalidates any hidden copy.
     this.#clustersHydrated = false;
     this.#clusterFeatureIDs.clear();
-    if (this.#clustersVisible) this.#populateClusters(nodes);
+    if (this.#clustersVisible) {
+      if (seed) {
+        // Both sources were initialized with this same snapshot.
+        this.#clusterFeatureIDs = new Set(this.#nodeFeatureIDs);
+        this.#clustersHydrated = true;
+      } else this.#populateClusters(nodes);
+    }
     if (this.#scopeSettings.enabled) this.#updateScopeSurface();
 
     this.#routeDataDirty = true;
@@ -554,8 +567,12 @@ export class LiveMap {
 
     this.#updateFocusData();
     if (this.#selectedNodeID) this.#applyFocusState(false);
-    if (firstSnapshot) this.afterFirstPaint = () => this.#installRoleDetail();
-    this.markRendering(firstSnapshot && !this.#clustersVisible ? [NODE_SOURCE_ID] : undefined);
+    if (firstSnapshot) {
+      this.firstStationSource = () => this.#clustersVisible && this.map.getZoom() < DETAIL_ZOOM - .15
+        ? NODE_CLUSTER_SOURCE_ID : NODE_SOURCE_ID;
+      this.afterFirstPaint = () => this.#installRoleDetail();
+    }
+    this.markRendering();
   }
 
   #recordMarkerRanks(nodes: Iterable<NodeV2>, now: number): void {
@@ -950,7 +967,10 @@ export class LiveMap {
     const display = displayPreferences();
     this.map.setLayoutProperty(NODE_LABEL_LAYER_ID, 'text-padding', display.detail === 'complete' ? 2 : 7);
     this.map.setLayoutProperty(NODE_LABEL_LAYER_ID, 'text-size', ['interpolate', ['linear'], ['zoom'], DETAIL_ZOOM, display.textSize === 'large' ? 12 : 10, 12, display.textSize === 'large' ? 15 : 12, 16, display.textSize === 'large' ? 17 : 13]);
-    this.map.setPaintProperty(NODE_LABEL_LAYER_ID, 'text-opacity', .96);
+    // Scope focus owns label contrast, even during unrelated display edits.
+    if (!this.#scopeSettings.enabled || !this.#scopeSettings.focus) {
+      this.map.setPaintProperty(NODE_LABEL_LAYER_ID, 'text-opacity', .96);
+    }
     this.#historicalRouteLayer.setOpacity(preferences.routeOpacity);
     this.#historicalRouteLayer.refreshAppearance();
     this.#syncHeatMode();
@@ -1018,11 +1038,13 @@ export class LiveMap {
     this.#recordMarkerRanks(this.#nodesByID.values(), now);
     const nodes = this.#scopeNodeCollection([...this.#nodesByID.values()], now);
     this.#nodeFeatureIDs = new Set(nodes.features.map(feature => String(feature.id)));
-    this.#clustersHydrated = true;
-    this.#clusterFeatureIDs = new Set(this.#nodeFeatureIDs);
-    // Keep fixed cluster slots; apply the matching palette after the worker has
-    // received both sources, avoiding old counts rendered with new slot colors.
-    const work = [NODE_SOURCE_ID, NODE_CLUSTER_SOURCE_ID].map(id => (this.map.getSource(id) as GeoJSONSource).setData(nodes));
+    // Avoid a second full transfer when clusters are hidden. Rebuild
+    // from the latest evidence if the user switches clustering back on.
+    this.#clustersHydrated = this.#clustersVisible;
+    this.#clusterFeatureIDs.clear();
+    if (this.#clustersVisible) this.#clusterFeatureIDs = new Set(this.#nodeFeatureIDs);
+    const sources = this.#clustersVisible ? [NODE_SOURCE_ID, NODE_CLUSTER_SOURCE_ID] : [NODE_SOURCE_ID];
+    const work = sources.map(id => (this.map.getSource(id) as GeoJSONSource).setData(nodes));
     void Promise.all(work).then(() => { if (!this.#destroyed && epoch === this.#scopeEpoch) this.#applyScopePaint(); }).catch(() => {
       if (!this.#destroyed && epoch === this.#scopeEpoch) this.container.dataset.scopeRenderState = 'recovering';
     });
@@ -1203,7 +1225,14 @@ export class LiveMap {
     if (this.#clustersVisible !== visible) this.dismissMesh?.();
     this.#clustersVisible = visible;
     this.container.dataset.clustersVisible = String(visible);
-    if (!visible) this.#setHighlightedCluster(null);
+    if (!visible) {
+      this.#setHighlightedCluster(null);
+      if (this.#layersReady && this.#clustersHydrated) {
+        this.#clustersHydrated = false;
+        this.#clusterFeatureIDs.clear();
+        (this.map.getSource(NODE_CLUSTER_SOURCE_ID) as GeoJSONSource).setData(EMPTY_POINTS);
+      }
+    }
     if (!this.#layersReady) return;
     if (visible && !this.#clustersHydrated && this.#lastState) {
       this.#populateClusters(this.#scopeNodeCollection([...this.#nodesByID.values()], trafficNow()));
@@ -1612,7 +1641,7 @@ export class LiveMap {
     this.container.dataset.scopeClusterProperties = String(this.#scopeClusterActive);
     this.map.addSource(NODE_CLUSTER_SOURCE_ID, {
       type: 'geojson',
-      data: EMPTY_POINTS,
+      data: this.#clustersVisible && seed ? seed : EMPTY_POINTS,
       cluster: true,
       clusterMaxZoom: 8,
       clusterRadius: 46,
@@ -1891,7 +1920,10 @@ export class LiveMap {
     // state false indefinitely. Gate readiness on CartoLite's own sources.
     const settle = (): void => {
       if (epoch !== this.renderEpoch) return;
-      const sourcesSettled = [...this.renderingSources].every((sourceID) => (
+      // Wait for the station source that is actually visible. The network
+      // may start in clusters and cross the detail threshold during startup.
+      const points = this.firstStationSource?.();
+      const sourcesSettled = (!points || this.map.isSourceLoaded(points)) && [...this.renderingSources].every((sourceID) => (
         Boolean(this.map.getSource(sourceID)) && this.map.isSourceLoaded(sourceID)
       ));
       const awaitingVisibleRoutes = this.routesVisible && this.container.dataset.exactRoutesReady !== 'true';
@@ -1912,6 +1944,7 @@ export class LiveMap {
       this.dismissMesh?.();
       this.container.dataset.renderState = 'idle';
       const afterPaint = this.afterFirstPaint;
+      this.firstStationSource = undefined;
       this.afterFirstPaint = undefined;
       afterPaint?.();
     };

@@ -115,6 +115,7 @@ export interface NetgraphRendererCallbacks {
   onNodeHover(node: NodeV2 | null, point?: ScreenPoint): void;
   onRouteSelect?(routeIDs: string[]): void;
   onViewChange?(): void;
+  onCameraChange?(): void;
 }
 
 // Native private members keep renderer internals minifiable without renaming public/browser APIs.
@@ -168,6 +169,7 @@ export class NetgraphRenderer implements ViewportProjector {
   #observerWakes: ObserverWake[] = [];
   #residue: Residue[] = [];
   #staticFrame = 0;
+  #staticPending = false;
   #motionFrame = 0;
   #viewFrame = 0;
   #residueCleanupTimer = 0;
@@ -227,6 +229,7 @@ export class NetgraphRenderer implements ViewportProjector {
     this.#stage.dataset.qualityMode = this.#qualityMode();
     this.#stage.addEventListener('pointerdown', this.#handlePointerDown);
     this.#stage.addEventListener('pointermove', this.#handlePointerMove);
+    this.#stage.addEventListener('pointerleave', this.#clearHover);
     this.#stage.addEventListener('pointerup', this.#handlePointerUp);
     this.#stage.addEventListener('pointercancel', this.#handlePointerCancel);
     this.#stage.addEventListener('lostpointercapture', this.#handlePointerCancel);
@@ -412,6 +415,7 @@ export class NetgraphRenderer implements ViewportProjector {
       current.centres = next.centres;
       this.#arrangementChanged();
     } else this.#viewChanged();
+    this.#callbacks.onViewChange?.();
   }
   nodeInRegions(id: string): boolean {
     return !this.#regionMask || this.#regionMask.has(this.#layout.positions.get(id)?.areaCode ?? this.#assignedAreas.get(id)?.code ?? '');
@@ -522,6 +526,7 @@ export class NetgraphRenderer implements ViewportProjector {
   setFocus(mode: 'all' | 'area' | 'component'): boolean {
     const anchor = this.#selectedNodeID ? this.#layout.positions.get(this.#selectedNodeID) : undefined;
     if (mode !== 'all' && !anchor) return false;
+    this.#clearHover();
     this.#focusMode = mode; this.#focusAnchorID = this.#selectedNodeID;
     this.#refreshFocus();
     this.#screenPoints.clear(); this.#screenPaths.clear(); this.#nodesDirty = true; this.#residueProjectionDirty = true;
@@ -685,7 +690,11 @@ export class NetgraphRenderer implements ViewportProjector {
 
   setPaused(paused: boolean): void {
     this.#paused = paused;
+    if (!paused && this.#staticPending) this.#requestStaticDraw();
     if (paused) {
+      this.#clearHover();
+      if (this.#staticFrame) cancelAnimationFrame(this.#staticFrame);
+      this.#staticFrame = 0;
       this.#gpu.batch.clear(); this.#gpu.flush(this.#width,this.#height,this.#dpr);
       this.#lastMotionAt = 0;
       this.#quality.resetSamples();
@@ -727,6 +736,7 @@ export class NetgraphRenderer implements ViewportProjector {
     this.#clearPointers();
     this.#stage.removeEventListener('pointerdown', this.#handlePointerDown);
     this.#stage.removeEventListener('pointermove', this.#handlePointerMove);
+    this.#stage.removeEventListener('pointerleave', this.#clearHover);
     this.#stage.removeEventListener('pointerup', this.#handlePointerUp);
     this.#stage.removeEventListener('pointercancel', this.#handlePointerCancel);
     this.#stage.removeEventListener('lostpointercapture', this.#handlePointerCancel);
@@ -774,6 +784,10 @@ export class NetgraphRenderer implements ViewportProjector {
   }
 
   #requestStaticDraw(): void {
+    // A camera gesture or hidden tab can defer real changes even when the
+    // camera itself stays put. Flush the last pending frame on release/resume.
+    this.#staticPending = true;
+    if (this.#paused) return;
     if (this.#tilt === 0 && !this.#regionDrag && this.#qualityMode() === 'low' && this.#pointers.size && this.#paintedView) {
       this.#stage.dataset.renderState = 'composited';
       return;
@@ -783,6 +797,7 @@ export class NetgraphRenderer implements ViewportProjector {
     this.#staticFrame = requestAnimationFrame(() => {
       this.#staticFrame = 0;
       if (this.#tilt === 0 && !this.#regionDrag && this.#qualityMode() === 'low' && this.#pointers.size && this.#paintedView) return;
+      this.#staticPending = false;
       this.#drawStatic();
     });
   }
@@ -1140,7 +1155,6 @@ export class NetgraphRenderer implements ViewportProjector {
       .filter(({ node, degree }) => (
         node.id === this.#selectedNodeID
         || this.#selectedRouteID !== null && selectedNeighbors.has(node.id)
-        || node.id === this.#hoveredNodeID
         || displayPreferences().detail === 'complete'
         || this.#scale >= 0.42 && degree >= (this.#scale < 0.7 ? 18 : this.#scale < 1.3 ? 8 : 3)
       ))
@@ -1151,7 +1165,7 @@ export class NetgraphRenderer implements ViewportProjector {
     context.textBaseline = 'middle';
     for (const { node, point, radius } of labelCandidates) {
       const label = truncateLabel(node.label, 28);
-      const width = context.measureText(label).width;
+      const width = this.#textWidth(context, label);
       const x = point.x + radius + (node.id === this.#selectedNodeID ? 14 : node.observer ? 9 : 6);
       const y = point.y;
       const box = {x:x-3,y:y-9,width:width+6,height:18};
@@ -1527,6 +1541,7 @@ export class NetgraphRenderer implements ViewportProjector {
     let width = this.#textWidths.get(key);
     if (width === undefined) {
       width = context.measureText(text).width;
+      if (this.#textWidths.size >= 2048) this.#textWidths.delete(this.#textWidths.keys().next().value!);
       this.#textWidths.set(key, width);
     }
     return width;
@@ -1600,6 +1615,7 @@ export class NetgraphRenderer implements ViewportProjector {
   }
 
   #resetProjection(): void {
+    this.#clearHover();
     this.#projection = new GraphProjection(this.#camera(), this.#width, this.#height);
     this.#screenPoints.clear(); this.#screenPaths.clear();
   }
@@ -1672,7 +1688,7 @@ export class NetgraphRenderer implements ViewportProjector {
       const r = this.getRoute(this.#selectedRouteID);
       if (r) { const p = graphPathPoint(this.#routePath(r.fromId, r.toId), 0.5); this.#stage.dataset.selectedRouteScreen = `${p.x.toFixed(1)},${p.y.toFixed(1)}`; }
     }
-    this.#callbacks.onViewChange?.();
+    this.#callbacks.onCameraChange?.();
     if (this.#tilt === 0 && !this.#regionDrag && this.#qualityMode() === 'low' && this.#pointers.size && this.#paintedView) {
       // Reuse the actual rendered topology while fingers move. Its affine
       // transform is the same projection used by live packets and hit testing.
@@ -1730,14 +1746,15 @@ export class NetgraphRenderer implements ViewportProjector {
 
   #nearestNode(x: number, y: number): ScreenNode | null {
     let closest: ScreenNode | null = null;
-    let closestDistance = Infinity;
+    let closestDistanceSquared = Infinity;
     for (const node of this.#screenNodes) {
       const point = this.#screenPoint(node.node.id);
-      const distance = Math.hypot(point.x - x, point.y - y);
+      const dx = point.x - x, dy = point.y - y;
+      const distance = dx * dx + dy * dy;
       const hitRadius = Math.max(12, node.radius + 6);
-      if (distance <= hitRadius && distance < closestDistance) {
+      if (distance <= hitRadius * hitRadius && distance < closestDistanceSquared) {
         closest = node;
-        closestDistance = distance;
+        closestDistanceSquared = distance;
       }
     }
     return closest ? { ...closest, point: this.#screenPoint(closest.node.id), node: this.#nodesByID.get(closest.node.id) ?? closest.node } : null;
@@ -1762,6 +1779,7 @@ export class NetgraphRenderer implements ViewportProjector {
 
   #handlePointerDown = (event: PointerEvent): void => {
     if ((event.button !== 0 && !(this.#mode3D && event.button === 2)) || this.#paused) return;
+    this.#clearHover();
     this.#cancelViewAnimation();
     this.#rotationGesture = this.#mode3D && (event.button === 2 || event.shiftKey);
     this.#dragMoved = this.#pointers.size > 0 || this.#rotationGesture;
@@ -1817,7 +1835,7 @@ export class NetgraphRenderer implements ViewportProjector {
       this.#viewChanged();
       return;
     }
-    if (event.pointerType === 'touch') return;
+    if (event.pointerType === 'touch' || this.#paused) return;
     const rect = this.#stage.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
@@ -1826,11 +1844,19 @@ export class NetgraphRenderer implements ViewportProjector {
     const hovered = label ? null : this.#nearestNode(x, y);
     const nextID = hovered?.node.id ?? null;
     if (nextID === this.#hoveredNodeID) return;
+    // The tooltip carries the live label. Repainting every historical link
+    // to duplicate that label on the canvas stalls sweeps across dense areas.
     this.#hoveredNodeID = nextID;
-    this.#nodesDirty = true;
     this.#stage.classList.toggle('node-hover', Boolean(hovered));
     this.#callbacks.onNodeHover(hovered?.node ?? null, hovered?.point);
-    this.#requestStaticDraw();
+  };
+
+  #clearHover = (): void => {
+    this.#stage.classList.remove('region-hover');
+    if (!this.#hoveredNodeID) return;
+    this.#hoveredNodeID = null;
+    this.#stage.classList.remove('node-hover');
+    this.#callbacks.onNodeHover(null);
   };
 
   #handlePointerUp = (event: PointerEvent): void => {
@@ -1869,7 +1895,7 @@ export class NetgraphRenderer implements ViewportProjector {
     // Re-anchor the remaining finger so a pinch can become a drag without a jump.
     this.#rebaseGesture();
     this.#stage.classList.toggle('is-dragging', this.#pointers.size > 0);
-    if (!this.#pointers.size && this.#graphCanvas.style.transform) this.#requestStaticDraw();
+    if (!this.#pointers.size && this.#staticPending) this.#requestStaticDraw();
   }
 
   #rebaseGesture(): void {
@@ -1897,7 +1923,7 @@ export class NetgraphRenderer implements ViewportProjector {
     this.#pointers.clear();
     this.#pinchStart = undefined;
     this.#stage.classList.remove('is-dragging');
-    if (this.#graphCanvas.style.transform) this.#requestStaticDraw();
+    if (this.#staticPending) this.#requestStaticDraw();
     for (const id of ids) if (this.#stage.hasPointerCapture(id)) this.#stage.releasePointerCapture(id);
   }
 

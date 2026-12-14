@@ -94,6 +94,35 @@ it('honours a query typed before wiring and highlights after a case-expanded pre
   expect(results.querySelector('strong')?.textContent).toBe('İzmir Lake');
 });
 
+it('disambiguates duplicate labels and announces only the result count as ages refresh', () => {
+  document.body.innerHTML = '<input><div id="choices" role="listbox" aria-live="polite"></div>';
+  const input = document.querySelector('input')!;
+  const results = document.getElementById('choices')!;
+  const nodes = ['North', 'NORTH', 'Northern'].map((label, i): NodeV2 => ({
+    label, id: String(i), lat: 44 + i, lng: -82, lastSeen: 1, role: 'repeater', observer: i === 0,
+  }));
+  const render = wireNodeSearch({ input, results, metrics: results,
+    search: query => searchNodes(nodes, query), select: vi.fn(), dismiss: vi.fn() });
+  input.value = 'north';
+  render();
+  const feedback = document.querySelector('.search-feedback')!;
+  expect(results.hasAttribute('aria-live')).toBe(false);
+  expect(feedback.textContent).toBe('Results shown · 3');
+  const announcement = feedback.firstChild;
+  expect(results.querySelector('[data-node-id="0"]')?.textContent).toContain('observer');
+  expect(results.querySelector('[data-node-id="0"]')?.textContent).toContain('44.0000, -82.0000');
+  expect(results.querySelector('[data-node-id="1"]')?.textContent).toContain('45.0000, -82.0000');
+  expect(results.querySelector('[data-node-id="2"] .station-position')).toBeNull();
+  nodes[1]!.lat = 47;
+  nodes[1]!.lastSeen = Date.now();
+  render();
+  expect(results.querySelector('[data-node-id="1"]')?.textContent).toContain('47.0000, -82.0000');
+  expect(feedback.firstChild).toBe(announcement);
+  input.value = 'no match';
+  render();
+  expect(feedback.textContent).toContain('No matching');
+});
+
 it('distinguishes a pending snapshot from an empty result for the same query', () => {
   document.body.innerHTML = '<input><div id="choices"></div>';
   const input = document.querySelector('input')!;

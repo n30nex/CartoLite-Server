@@ -257,6 +257,7 @@ test('Terminal presets keep real routes above every drawing mode and load the se
     }
     await page.keyboard.press('Escape');
     await expect(page.locator('#map')).toHaveAttribute('data-terminal-drawing',mode!);
+    await expect(page.locator('#map')).toHaveAttribute('data-terminal-grid-cells', mode === '3' ? '0' : /^[1-9]\d*$/);
     await expect(page.locator('html')).toHaveAttribute('data-terminal-font',font!);
     await expect(page.locator('#map')).toHaveAttribute('data-eligible-routes','1');
     await expect(page.locator('.terminal-notice')).toBeHidden();
