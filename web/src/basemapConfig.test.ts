@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { basemapFontStack, basemapProvider, cartoVectorRequestURL, cartoVectorStyle, loadBasemapConfiguration } from './basemap';
+import { basemapAttribution, basemapFontStack, basemapProvider, cartoVectorRequestURL, cartoVectorStyle, loadBasemapConfiguration } from './basemap';
 
 afterEach(() => vi.unstubAllGlobals());
 it('loads only supported public runtime map settings without a compiled key', async () => {
@@ -9,9 +9,13 @@ it('loads only supported public runtime map settings without a compiled key', as
   await loadBasemapConfiguration();
   expect(cartoVectorStyle().sources.carto).toMatchObject({ url: 'https://tiles.openfreemap.org/planet' });
   expect(basemapFontStack()).toEqual(['Noto Sans Regular']);
+  expect(basemapAttribution()).toContain('OpenFreeMap');
+  expect(cartoVectorStyle().sources.carto).toMatchObject({ attribution: basemapAttribution() });
   request.mockResolvedValue(response({ provider: 'carto', cartoBrowserKey: 'synthetic-public-key' }));
   await loadBasemapConfiguration();
   expect(basemapProvider()).toBe('carto');
+  expect(basemapAttribution()).toBe('&copy; OpenStreetMap contributors &copy; CARTO');
+  expect(cartoVectorStyle().sources.carto).toMatchObject({ attribution: basemapAttribution() });
   expect(basemapFontStack()).toEqual(['Open Sans Regular']);
   expect(cartoVectorStyle().glyphs).toContain('key=synthetic-public-key');
   expect(cartoVectorRequestURL('https://tiles.openfreemap.org/planet')).toBe('https://tiles.openfreemap.org/planet');
