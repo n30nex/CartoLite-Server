@@ -11,6 +11,7 @@ export function mountMobileDock(controls: HTMLElement, navigation: HTMLElement, 
   </button>
   <section id="view-panel" class="glass" aria-label="Views and view tools" hidden>
     <header><strong>Switch view</strong><button type="button" aria-label="Close view menu">×</button></header>
+    <div class="signal-sky" aria-hidden="true"></div>
     <div class="view-actions"></div>
   </section>`;
   const button = host.querySelector<HTMLButtonElement>('#view-button')!;

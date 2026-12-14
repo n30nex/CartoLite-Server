@@ -1,0 +1,66 @@
+/* Map role symbols share the station sprite paths. A compact two-column key
+   allows four labels to fit alongside the dock in either supported language. */
+#app #legend #legend-items {
+  display:grid; grid-template-columns:repeat(2,minmax(0,auto)); gap:4px 10px;
+  min-width:0; max-width:100%;
+}
+#app #legend[data-focused="true"] #legend-items { display:none; }
+:root[data-view-class="mobile"] #app #legend[data-collapsed="true"] #legend-items { display:none; }
+#app #legend #legend-items > span { min-width:0; white-space:normal; overflow-wrap:anywhere; line-height:1.25; }
+html:root:not([data-terminal]) #legend #legend-items i.node {
+  display:inline-flex; width:18px; height:18px; flex:none; border-radius:50%; padding:2px;
+  box-shadow:none; transform:none;
+}
+#legend-items .node svg { display:block; width:100%; height:100%; }
+#legend-items .node.sensor { background:var(--ui-kind-trace); }
+html[data-terminal] #legend-items i.node.sensor { background:none; }
+html[data-terminal] #legend-items i.node.sensor::after { content:'S'; color:var(--terminal-sensor); }
+@media(max-width:900px),(pointer:coarse) {
+  #app #legend { max-width:calc(100vw - 16px); flex-wrap:wrap; }
+  #app #legend #legend-items { padding-block:5px; }
+  /* The folded station key has a dedicated button. Free its space while open. */
+  #app:has(#legend-toggle[aria-expanded=true]) #route-legend { visibility:hidden; }
+}
+
+/* Silhouettes, in the same order as the graph's batched station paths. */
+#netgraph-app .role-legend i[data-role] {
+  width:10px; height:10px; flex:none; border:0; box-shadow:0 0 0 1px var(--field-bg);
+}
+#netgraph-app .role-legend i[data-role="companion"] { width:12px; height:11px; }
+#netgraph-app .role-legend i[data-role="room_server"] { width:9px; height:9px; }
+
+/* The horizontal line still denotes a retained link. The overlaid still
+   silhouette recalls the live packet's ripple, echo, orbit, double or tick. */
+#route-legend .route-legend-swatch,
+#netgraph-app .packet-legend i[data-kind]:not([data-kind="inter-area"]) {
+  display:inline-block; flex:none; width:18px; height:14px; border-radius:4px;
+  color:var(--route-color); background:var(--terminal-background,var(--scene-background)) !important;
+}
+#route-legend .route-legend-swatch::after,
+#netgraph-app .packet-legend i[data-kind]:not([data-kind="inter-area"])::after {
+  top:50%; transform:translateY(-50%); left:1px; right:1px; height:2px; border-radius:1px;
+}
+#route-legend .route-legend-swatch::before,
+#netgraph-app .packet-legend i[data-kind]:not([data-kind="inter-area"])::before {
+  position:absolute; z-index:1; content:''; box-sizing:border-box;
+  top:50%; left:50%; transform:translate(-50%,-50%);
+}
+:is(#route-legend [data-packet=Advert],#netgraph-app .packet-legend [data-kind=Advert])::before {
+  width:9px; height:9px; border:1.5px solid currentColor; border-radius:50%;
+}
+:is(#route-legend [data-packet=Trace],#netgraph-app .packet-legend [data-kind=Trace])::before {
+  width:7px; height:8px; border-inline:2px solid currentColor;
+}
+:is(#route-legend [data-packet=Text],#netgraph-app .packet-legend [data-kind=Text])::before {
+  width:5px; height:5px; border-radius:50%; background:currentColor; box-shadow:3px -3px 0 -1px currentColor;
+}
+:is(#route-legend [data-packet=ACK],#netgraph-app .packet-legend [data-kind=ACK])::before {
+  width:6px; height:6px; border:1px solid currentColor; border-radius:50%; outline:1px solid currentColor; outline-offset:1px;
+}
+:is(#route-legend [data-packet=Control],#netgraph-app .packet-legend [data-kind=Control])::before {
+  width:2px; height:9px; border-radius:1px; background:currentColor;
+}
+@media(max-width:480px) {
+  #app #route-legend { flex-wrap:wrap; max-width:calc(100vw - 16px); }
+  #app #route-legend .route-legend-swatch { width:14px; }
+}

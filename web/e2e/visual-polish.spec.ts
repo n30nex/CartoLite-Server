@@ -1,5 +1,5 @@
 import { expect,test } from '@playwright/test';
-import { visualFixture } from './visualFixtures';
+import { visualFixture, visualPacket } from './visualFixtures';
 import { openDisplay,openViewMenu } from './dockControls';
 
 test('Visual polish Terminal recovery controls survive an unreadable custom palette',async({page},info)=>{
@@ -147,5 +147,54 @@ for (const path of ['/', '/netgraph/']) {
     if (path === '/') await page.screenshot({path:info.outputPath('route-picker.png')});
     expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
     await expect(root).toHaveAttribute('data-fixture-streams-opened','1');
+  });
+}
+
+for (const [path, view] of [['/', 'map'], ['/netgraph/', 'netgraph'], ['/terminal/', 'terminal']] as const) {
+  test('Visual polish live counter, signal arcs and view art ' + view, async ({page}, info) => {
+    await visualFixture(page, 10.2, true);
+    await page.goto(path);
+    const root = page.locator('html');
+    const badge = page.locator('#topbar .signal-tally');
+    const stage = page.locator(view === 'netgraph' ? '#netgraph-stage' : '#map');
+    await expect(root).toHaveAttribute('data-fixture-stream', 'ready');
+    await expect(stage).toHaveAttribute('data-render-state', 'idle');
+    await expect(badge).toBeVisible();
+    await expect(badge).toHaveAttribute('data-total', '0');
+    await expect(badge).toHaveAttribute('data-sweeping', 'false');
+    expect(await page.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('signal-sky')))).toBe(false);
+    for (const [i, kind] of ['Advert','Trace','Text','ACK','Control'].entries()) {
+      await visualPacket(page, i + 1, kind);
+      await page.waitForTimeout(175);
+    }
+    await expect(badge).toHaveAttribute('data-total', '5');
+    if (info.project.name === 'desktop') {
+      await expect(badge).toHaveAttribute('data-sweeping', 'true');
+      expect(await badge.locator('canvas').evaluate(element => {
+        const c = element as HTMLCanvasElement;
+        return c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data.some((n, i) => i % 4 === 3 && n > 40);
+      })).toBe(true);
+    }
+    await page.screenshot({path: info.outputPath(view === 'map' ? 'live-signal.png' : 'live-signal-' + view + '.png')});
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await expect(root).toHaveAttribute('data-motion','reduced');
+    await visualPacket(page, 6, 'Text');
+    await expect(badge).toHaveAttribute('data-total', '6');
+    await expect(badge).toHaveAttribute('data-sweeping', 'false');
+    await openViewMenu(page);
+    const art = page.locator('#view-panel .signal-sky');
+    if (page.viewportSize()!.height > 540) {
+      await expect(art).toBeVisible();
+      await art.evaluate(async el => {
+        const img = new Image();
+        img.src = getComputedStyle(el).backgroundImage.split('"')[1]!;
+        await img.decode();
+        if (img.naturalWidth < 800) throw Error('Missing edition artwork');
+      });
+    }
+    await page.screenshot({path: info.outputPath(view === 'map' ? 'signal-views.png' : 'signal-views-' + view + '.png')});
+    await expect(root).toHaveAttribute('data-fixture-streams-opened','1');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#view-button')).toBeFocused();
   });
 }

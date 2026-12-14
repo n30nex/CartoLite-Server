@@ -1,5 +1,5 @@
 import { mountNodeSearchControl } from './nodeSearch';
-import { confirmControl, mountControlSignals } from './controlSignals';
+import { confirmControl, displayMark, mountControlSignals } from './controlSignals';
 import { mountMobileDock } from './mobileDock';
 import { mountNetworkHelp } from './viewHelp';
 import { createViewNavigation } from './viewNavigation';
@@ -28,7 +28,7 @@ export function mountCinematicDock(): void {
   if (zoomControls) controls.append(zoomControls);
   if (!graph) {
     const display = document.createElement('button');
-    display.id = 'display-shortcut'; display.type = 'button'; display.className = 'control-button'; display.textContent = '◐ Display';
+    display.id = 'display-shortcut'; display.type = 'button'; display.className = 'control-button'; display.innerHTML = displayMark + '<span>Display</span>';
     display.setAttribute('aria-label', 'Display settings');
     display.addEventListener('click', () => {
       const disclosure = document.querySelector<HTMLDetailsElement>('#map-appearance');

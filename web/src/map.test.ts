@@ -16,6 +16,7 @@ import {
   applyRouteVisibilityForZoom,
   applySelectedNodeFilter,
   canMoveLiveFollow, followMoveDuration,
+  clusterRadius,
   CLUSTER_LAYER_IDS,
   CLUSTER_HIGHLIGHT_LAYER_ID,
   dominantHeatKind,
@@ -220,7 +221,8 @@ describe('optional map layers', () => {
 
     expect(applyClusterVisibility(map, false)).toBe(true);
     expect(setLayoutProperty.mock.calls).toEqual(CLUSTER_LAYER_IDS.map((id) => [id, 'visibility', 'none']));
-    expect(setLayerZoomRange.mock.calls).toEqual(nodeLayerIDs.map((id) => [id, 1, 24]));
+    expect(setLayerZoomRange.mock.calls).toEqual(nodeLayerIDs.map((id) =>
+      [id, id === 'nodes-glow' || id === 'node-core' ? 6 : 1, 24]));
 
     setLayoutProperty.mockClear();
     setLayerZoomRange.mockClear();
@@ -797,4 +799,13 @@ it('keeps density fields at High and switches to weighted points on dense automa
   expect(compactHeat(2000, 'auto')).toBe(true);
   expect(compactHeat(4000, 'high')).toBe(false);
   expect(compactHeat(100, 'economy')).toBe(true);
+});
+
+it('reserves a digit-aware cluster badge and concentric interaction rings', () => {
+  const badge = clusterRadius(0);
+  expect(badge).toEqual(['step', ['get', 'point_count'], 10, 10, 13, 100, 16, 1000, 20, 10000, 24]);
+  for (const padding of [3, 5]) {
+    const ring = clusterRadius(padding);
+    for (const index of [2, 4, 6, 8, 10]) expect(ring[index]).toBe(Number(badge[index]) + padding);
+  }
 });

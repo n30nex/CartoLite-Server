@@ -1,0 +1,79 @@
+/* Counters never compete with the connection announcement or change the bar width. */
+html:root #topbar .brand-mark {
+  display:inline-grid; place-items:center; width:24px; height:24px; flex:none;
+  border:0; border-radius:0; color:var(--focus-ring); box-shadow:none; animation:none;
+}
+.brand-mark svg { display:block; width:100%; height:100%; }
+.brand-mark .crest-core { fill:var(--secondary); }
+#topbar.traffic-pulse .brand-mark .crest-core { fill:var(--focus-ring); }
+html:root #topbar { gap:12px; }
+html:root #topbar .brand { gap:5px; }
+#topbar .signal-tally {
+  position:relative; display:flex; align-items:center; justify-content:center; gap:4px;
+  flex:0 0 110px; min-height:40px; white-space:nowrap; isolation:isolate;
+  color:var(--ink-strong); font:700 12px/1.1 var(--font-data);
+  font-variant-numeric:tabular-nums; text-shadow:0 0 2px var(--panel-solid),0 1px 2px var(--panel-solid);
+}
+.signal-tally::before {
+  content:""; position:absolute; left:-5px; height:18px; border-left:1px solid var(--divider);
+}
+.signal-tally canvas {
+  position:absolute; inset:0; width:100%; height:100%; z-index:-1; pointer-events:none;
+  mask-image:linear-gradient(#000 0 30%,#0003 44% 58%,#000 76%);
+}
+.signal-tally b { font:inherit; }
+.signal-tally small { color:var(--muted); font:500 10px/1.1 var(--font-ui); }
+:root[data-terminal] .signal-tally small { font-family:var(--terminal-font); }
+:root[data-text-size="large"] #topbar .signal-tally { font-size:14px; }
+:root[data-text-size="large"] .signal-tally small { font-size:12px; }
+#topbar #status:not([data-state="active"]) ~ .signal-tally { display:none; }
+#topbar .traffic-meter i { background:var(--divider); }
+#topbar .traffic-meter[data-level="1"] i:nth-child(-n+1),
+#topbar .traffic-meter[data-level="2"] i:nth-child(-n+2),
+#topbar .traffic-meter[data-level="3"] i:nth-child(-n+3),
+#topbar .traffic-meter[data-level="4"] i:nth-child(-n+4),
+#topbar .traffic-meter[data-level="5"] i:nth-child(-n+5) { background:var(--signal-ink,var(--ui-kind-advert)); box-shadow:none; }
+[data-traffic-kind="text"] { --signal-ink:var(--ui-kind-text); }
+[data-traffic-kind="ack"] { --signal-ink:var(--ui-kind-ack); }
+[data-traffic-kind="trace"] { --signal-ink:var(--ui-kind-trace); }
+[data-traffic-kind="control"] { --signal-ink:var(--ui-kind-control); }
+[data-traffic-kind="other"] { --signal-ink:var(--ui-kind-other); }
+
+/* Artwork is decorative. Hidden view menus and closed dialogs request no image. */
+.signal-sky { display:none; }
+#view-panel:not([hidden]) > .signal-sky, .about-dialog[open] > .signal-sky {
+  display:block; position:relative; background:var(--field-bg) url('./assets/signal-sky.jpg') center 40% / cover;
+  width:100%; border-radius:var(--radius-control); box-shadow:inset 0 0 0 1px #acddff33;
+}
+#view-panel:not([hidden]) > .signal-sky { height:clamp(56px,9vh,90px); margin:3px 0 6px; }
+.about-dialog[open] > .signal-sky { aspect-ratio:3; margin:12px 0 16px; }
+@media(max-height:540px), (forced-colors:active) {
+  #view-panel:not([hidden]) > .signal-sky, .about-dialog[open] > .signal-sky { display:none; }
+}
+@media (max-width:1180px) {
+  #netgraph-app #topbar .view-title { display:none; }
+}
+@media(max-width:900px), (pointer:coarse) {
+  html:root #topbar { padding-inline:6px; gap:6px; }
+  html:root #topbar .brand { justify-content:center; min-width:44px; }
+  #topbar #traffic-meter { display:none; }
+  #topbar .signal-tally { flex-basis:86px; }
+}
+@media(max-width:590px), (max-height:520px) {
+  #topbar .signal-tally { flex-basis:74px; gap:2px; font-size:11px; }
+  #topbar .signal-tally small { font-size:10px; }
+  #topbar .signal-tally::before { display:none; }
+  #topbar .brand > span:last-child {
+    position:absolute; width:1px; height:1px; clip-path:inset(50%); overflow:hidden; white-space:nowrap;
+  }
+  #topbar .signal-tally { flex-direction:column; gap:0; }
+  #topbar .signal-tally canvas { mask-image:linear-gradient(#000 0 18%,#0003 31% 74%,#000 85%); }
+}
+@media(max-height:520px) and (orientation:landscape) {
+  #netgraph-app #topbar .signal-tally { flex-basis:64px; }
+  #netgraph-app #topbar #status { min-width:10px; }
+}
+@media(forced-colors:active) {
+  .signal-tally canvas { display:none; }
+  #topbar .signal-tally { text-shadow:none; }
+}

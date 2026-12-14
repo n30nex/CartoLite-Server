@@ -113,6 +113,15 @@ export class GPUEffects {
     return true;
   }
 
+  /** A single directed glint with a translucent tail. The unit tangent comes
+   * from the already projected trail, including terrain curvature and seams. */
+  glint(x: number, y: number, dx: number, dy: number, halfLength: number, halfWidth: number, color: string, opacity: number): boolean {
+    if (!this.ready || this.#used + 54 > CAPACITY || !Number.isFinite(x + y + dx + dy + halfLength + halfWidth + opacity)) return false;
+    const lx = dx * halfLength, ly = dy * halfLength, nx = -dy * halfWidth, ny = dx * halfWidth;
+    this.#quad(x-lx+nx, y-ly+ny, x+lx+nx, y+ly+ny, x+lx-nx, y+ly-ny, x-lx-nx, y-ly-ny, color, opacity, 3, .18);
+    return true;
+  }
+
   packet(points: readonly SurfacePoint[], head: SurfacePoint, color: string, signature: PacketSignature, emphasis = 1): boolean {
     if (!this.ready || this.#used+(points.length+7)*54>CAPACITY) return false; // Canvas draws overflow; no live hop is dropped.
     const settings = displayPreferences(); const strength = effectStrength();

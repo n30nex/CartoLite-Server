@@ -1,7 +1,8 @@
 import { showLinkProgress } from './linkProfile';
 import { mapEffects } from './gpuEffects';
+import { drawGroundRipple, drawPacketCore, drawTrailGlints } from './liveGlints';
 import { stableHash as stableVisualHash } from './trafficVisuals';
-import { canvasColorWithAlpha as withAlpha, displayColor, displayPreferences, displayResidueAge, lightScene, scenePalette, lineDash, residueLifetime, prefersReducedMotion, effectStrength } from './displayPreferences';
+import { canvasColorWithAlpha as withAlpha, displayColor, displayPreferences, displayResidueAge, lightScene, lineDash, residueLifetime, prefersReducedMotion, effectStrength } from './displayPreferences';
 import type * as maplibregl from 'maplibre-gl';
 import type { EndpointV2, ObserverPacketEventV2, PacketView, RoutePacketView, RouteSegmentView } from './types';
 import { TerrainProjector, surfaceArc, surfacePathPoint, surfaceTrail, traceSurfacePath, type SurfacePoint } from './terrainProjection';
@@ -41,6 +42,35 @@ const EXTRA_HOP_MS = 110;
 
 export type VisualQuality = 'full' | 'balanced' | 'low';
 
+export interface StationPulse {
+  nodeID: string;
+  endpoint: EndpointV2;
+  kind: 'source' | 'relay' | 'arrival';
+  start: number;
+  duration: number;
+}
+
+// Schedule once on receipt against the same geographical weights as routeMotion.
+// A gap between confirmed sections gets separate arrival and source cues.
+export function stationPulses(segments: readonly RouteSegmentView[], weights: readonly number[], duration: number): StationPulse[] {
+  const pulses: StationPulse[] = [];
+  let boundary = 0;
+  for (let i = 0; i < segments.length; i++) {
+    const { from, to } = segments[i]!;
+    if (segments[i - 1]?.to.id !== from.id) {
+      pulses.push({ nodeID: from.id, endpoint: from, kind: 'source', start: boundary * duration, duration: SOURCE_IGNITION_MS });
+    }
+    boundary += weights[i]!;
+    const relay = segments[i + 1]?.from.id === to.id;
+    pulses.push({
+      nodeID: to.id, endpoint: to, kind: relay ? 'relay' : 'arrival',
+      start: i === segments.length - 1 ? duration : boundary * duration,
+      duration: relay ? RELAY_SPARK_MS : DESTINATION_BLOOM_MS,
+    });
+  }
+  return pulses;
+}
+
 interface ActiveRoute {
   packet: RoutePacketView;
   color: string;
@@ -48,6 +78,9 @@ interface ActiveRoute {
   started: number;
   duration: number;
   weights: number[];
+  pulses: StationPulse[];
+  arrivals: number[];
+  glintSeed: number;
   completedSegments: number;
   longHaul: boolean;
   staticMotion?: RouteMotion;
@@ -349,13 +382,17 @@ export class PacketAnimator {
     this.canvas.dataset.lastPacketRange = emphasis.longHaul ? 'long-haul' : 'standard';
     if (packet.mode === 'route') {
       if (packet.segments.length === 0) return;
+      const weights = segmentTravelWeights(packet.segments);
+      const duration = routeDuration(packet.segments);
+      const pulses = stationPulses(packet.segments, weights, duration);
       const route: ActiveRoute = {
         packet,
         color,
         signature,
         started,
-        duration: routeDuration(packet.segments),
-        weights: segmentTravelWeights(packet.segments),
+        duration, weights, pulses,
+        arrivals: pulses.filter(pulse => pulse.kind !== 'source').map(pulse => pulse.start),
+        glintSeed: stableVisualHash(packet.id),
         completedSegments: 0,
         longHaul: Boolean(emphasis.longHaul),
       };
@@ -513,7 +550,11 @@ export class PacketAnimator {
     }
     if (this.#nodeWakes.length > 0) {
       const redraw = this.#qualityMode() === 'low' ? RESIDUE_REDRAW_MS * 2 : RESIDUE_REDRAW_MS;
-      delay = Math.min(delay, Math.max(0, this.#residueCacheUpdatedAt + redraw - now));
+      // Once the last packet lands, the slow fading wake needs no full-rate loop.
+      // Any new packet or camera change cancels this timer immediately.
+      const wakeDelay = this.#reducedMotion ? Math.max(0, this.#residueCacheUpdatedAt + redraw - now)
+        : this.#qualityMode() === 'low' ? 90 : 42;
+      delay = Math.min(delay, wakeDelay);
       for (const item of this.#nodeWakes) delay = Math.min(delay, Math.max(0, item.addedAt + NODE_WAKE_MS - now));
     }
     if (this.#reducedMotion) {
@@ -541,7 +582,7 @@ export class PacketAnimator {
     this.#frameId = 0;
     if (this.#paused) return;
     this.#clearCanvas();
-    if (this.activeRoutes.length || this.#activeObservers.length || this.#nodeWakes.length) this.#gpu.prepare();
+    if (!this.#reducedMotion && this.activeRoutes.length) this.#gpu.prepare();
     this.#gpu.batch.begin(this.canvas.width / this.#dpr, this.canvas.height / this.#dpr);
     this.canvas.dataset.effectsRenderer = this.#gpu.batch.ready ? 'webgl2' : 'canvas2d';
     if (!this.#reducedMotion) {
@@ -587,7 +628,7 @@ export class PacketAnimator {
     this.#context.restore();
     this.#gpu.flush();
     this.#frameSink?.(this.canvas);
-    if (!this.#reducedMotion && (this.activeRoutes.length || this.#activeObservers.length || this.#nodeWakes.length)) this.#requestFrame();
+    if (!this.#reducedMotion && (this.activeRoutes.length || this.#activeObservers.length)) this.#requestFrame();
     else this.#requestTimedFrame(now);
   }
 
@@ -598,7 +639,7 @@ export class PacketAnimator {
       const index = item.completedSegments;
       const segment = item.packet.segments[index];
       if (!segment) break;
-      const addedAt = item.started + cumulativeWeight(item.weights, index) * item.duration;
+      const addedAt = item.started + item.arrivals[index]!;
       this.residue.push({ segment, color: item.color, signature: item.signature, addedAt, longHaul: item.longHaul });
       this.#addNodeWake(segment.to, item.color, item.signature, addedAt);
       item.completedSegments += 1;
@@ -698,108 +739,74 @@ export class PacketAnimator {
       showLinkProgress(segment, motion.localProgress, item.color);
       const path = this.projection.projectSegment(segment);
       const head = surfacePathPoint(path, motion.localProgress);
-      const points = surfaceTrail(path, motion.localProgress, (quality === 'full' ? 46 : quality === 'balanced' ? 38 : 28) * (head.scale ?? 1) * displayPreferences().trailLength);
-      const trail: PacketTrail = { points, tail: points[0]!, head, length: points.slice(1).reduce((sum, point, index) => sum + Math.hypot(point.x - points[index]!.x, point.y - points[index]!.y), 0) };
-      const before = surfacePathPoint(path, Math.max(0, motion.localProgress - 0.01));
-      const after = surfacePathPoint(path, Math.min(1, motion.localProgress + 0.01));
-      let tangent = { x: after.x - before.x, y: after.y - before.y };
-      if (path[0]?.progress !== undefined) {
-        for (let index = 1; index < path.length; index += 1) {
-          const from = path[index - 1]!;
-          const to = path[index]!;
-          if (!to.breakBefore && from.progress! <= motion.localProgress && to.progress! >= motion.localProgress) {
-            tangent = { x: to.x - from.x, y: to.y - from.y };
-            break;
-          }
-        }
-      }
-      this.canvas.dataset.projectionSamples = String(path.length);
-      const gpuDrawn = this.#gpu.batch.packet(points, head, item.color, item.signature, item.longHaul ? 1.15 : 1);
-      if (!gpuDrawn) {
-      this.#drawProgressiveTrail(trail, item.color, quality, item.longHaul);
-      if (quality !== 'low') {
-        this.#drawTrailSparks(trail, item.color, item.packet.id, elapsed, quality === 'full' ? 3 : 2);
-      }
-      this.#drawPacketCore(head, item.color, quality, item.longHaul);
-      if (quality !== 'low') {
-        drawPacketSignature(this.#context, head, tangent, item.color, item.signature, elapsed);
-        if (item.longHaul) this.#drawLongHaulMarker(head, tangent, item.color, elapsed);
-      }
+      this.#drawTravel(item, path, head, motion.localProgress, elapsed, quality);
     }
-    }
-    const first = item.packet.segments[0];
-    if (first && elapsed <= SOURCE_IGNITION_MS) this.#drawBloom(
-      this.#point(first.from),
-      item.color,
-      pulseTiming(elapsed, SOURCE_IGNITION_MS),
-      item.longHaul ? 13 : 10,
-      item.longHaul ? 29 : 21,
-      quality === 'low',
-    );
-    for (let index = 0; index < item.packet.segments.length - 1; index += 1) {
-      const arrivedAt = cumulativeWeight(item.weights, index) * item.duration;
-      const timing = pulseTiming(elapsed - arrivedAt, RELAY_SPARK_MS);
-      const relay = item.packet.segments[index]?.to;
-      const next = item.packet.segments[index + 1]?.to;
-      if (relay && next && timing.opacity > 0 && quality !== 'low') this.#drawRelaySpark(this.#point(relay), this.#point(next), item.color, timing);
-    }
-    const last = item.packet.segments[item.packet.segments.length - 1];
-    if (last && elapsed >= item.duration) {
-      this.#drawDestinationShimmer(
-        this.#point(last.to),
-        item.color,
-        pulseTiming(elapsed - item.duration, DESTINATION_BLOOM_MS),
-        quality === 'low',
-        item.longHaul,
-      );
+    const simple = quality === 'low';
+    for (const pulse of item.pulses) {
+      const age = elapsed - pulse.start;
+      if (age < 0) break;
+      if (age >= pulse.duration) continue;
+      const point = this.#point(pulse.endpoint);
+      const timing = pulseTiming(age, pulse.duration);
+      if (pulse.kind === 'source') {
+        this.#drawBloom(point, item.color, timing, item.longHaul ? 13 : 10, item.longHaul ? 29 : 21, simple);
+      } else if (pulse.kind === 'arrival') {
+        this.#drawDestinationShimmer(point, item.color, timing, simple, item.longHaul);
+      } else {
+        const radius = 4 + easeOutCubic(timing.progress) * (simple ? 5 : 10);
+        drawGroundRipple(this.#context, this.#gpu.batch, point, item.color, timing.progress, timing.opacity, radius, !simple);
+      }
     }
   }
 
+  #drawTravel(
+    item: ActiveRoute, path: readonly SurfacePoint[], head: ScreenPoint,
+    progress: number, elapsed: number, quality: VisualQuality,
+  ): void {
+    const length = (quality === 'full' ? 46 : quality === 'balanced' ? 38 : 28) * (head.scale ?? 1) * displayPreferences().trailLength;
+    const points = surfaceTrail(path, progress, length);
+    this.canvas.dataset.projectionSamples = String(path.length);
+    if (!this.#gpu.batch.packet(points, head, item.color, item.signature, item.longHaul ? 1.15 : 1)) {
+      if (points.length > 1) this.#drawProgressiveTrail(points, head, item.color, quality, item.longHaul);
+      this.#drawPacketCore(head, item.color, item.signature, quality, item.longHaul);
+      if (quality !== 'low') {
+        const previous = points.at(-2);
+        // A truncated trail follows the final projected slope. Never sample
+        // ahead of a wrap break to infer a direction across the entire map.
+        const tangent = previous ? { x: head.x - previous.x, y: head.y - previous.y } : { x: 0, y: 0 };
+        drawPacketSignature(this.#context, head, tangent, item.color, item.signature, elapsed);
+        if (item.longHaul && previous) this.#drawLongHaulMarker(head, tangent, item.color, elapsed);
+      }
+    }
+    drawTrailGlints(this.#context, this.#gpu.batch, points, item.color, elapsed, quality, item.glintSeed);
+  }
+
   #drawProgressiveTrail(
-    trail: PacketTrail,
+    points: readonly SurfacePoint[],
+    head: ScreenPoint,
     color: string,
     quality: VisualQuality,
     longHaul = false,
   ): void {
-    if (trail.length <= 0.01) return;
-    const glow = this.#context.createLinearGradient(trail.tail.x, trail.tail.y, trail.head.x, trail.head.y);
+    const tail = points[0]!;
+    const glow = this.#context.createLinearGradient(tail.x, tail.y, head.x, head.y);
     glow.addColorStop(0, withAlpha(color, 0));
     glow.addColorStop(0.42, withAlpha(color, quality === 'low' ? 0.08 : longHaul ? 0.18 : 0.12));
     glow.addColorStop(1, withAlpha(color, quality === 'low' ? (longHaul ? 0.56 : 0.42) : longHaul ? 0.72 : 0.56));
     this.#context.strokeStyle = glow;
     const width = quality === 'full' ? 7.2 : quality === 'balanced' ? 5.8 : 3.8;
-    this.#context.lineWidth = width * (longHaul ? 1.42 : 1) * (trail.head.scale ?? 1);
-    traceSurfacePath(this.#context, trail.points ?? [trail.tail, trail.head]);
+    this.#context.lineWidth = width * (longHaul ? 1.42 : 1) * (head.scale ?? 1);
+    traceSurfacePath(this.#context, points);
     this.#context.globalAlpha = this.#glow() * effectStrength();
     this.#context.stroke();
     this.#context.globalAlpha = 1;
-    const core = this.#context.createLinearGradient(trail.tail.x, trail.tail.y, trail.head.x, trail.head.y);
+    const core = this.#context.createLinearGradient(tail.x, tail.y, head.x, head.y);
     core.addColorStop(0, withAlpha(color, 0));
     core.addColorStop(0.58, withAlpha(color, longHaul ? 0.5 : 0.36));
     core.addColorStop(1, withAlpha(color, 0.98));
     this.#context.strokeStyle = core;
-    this.#context.lineWidth = (quality === 'low' ? 1.3 : 1.65) * (longHaul ? 1.2 : 1) * (trail.head.scale ?? 1) * displayPreferences().packetSize;
+    this.#context.lineWidth = (quality === 'low' ? 1.3 : 1.65) * (longHaul ? 1.2 : 1) * (head.scale ?? 1) * displayPreferences().packetSize;
     this.#context.stroke();
-  }
-
-  #drawTrailSparks(
-    trail: PacketTrail,
-    color: string,
-    seed: string,
-    elapsed: number,
-    count: number,
-  ): void {
-    const hash = stableVisualHash(seed);
-    for (let index = 0; index < count; index += 1) {
-      const progress = 0.25 + index * (0.48 / Math.max(1, count - 1));
-      const point = surfacePathPoint(trail.points ?? [trail.tail, trail.head], progress);
-      const shimmer = 0.32 + 0.48 * Math.abs(Math.sin(elapsed / 180 + (hash % 17) + index * 1.8));
-      const radius = 0.65 + ((hash >>> (index * 3)) & 3) * 0.12;
-      this.#context.fillStyle = withAlpha(color, shimmer);
-      this.#context.beginPath();
-      this.#context.arc(point.x, point.y, radius, 0, Math.PI * 2);
-      this.#context.fill();
-    }
   }
 
   #drawStaticRoute(item: ActiveRoute, opacity: number, motion?: RouteMotion): void {
@@ -864,38 +871,21 @@ export class PacketAnimator {
     this.#context.fill();
   }
 
-  #drawPacketCore(point: ScreenPoint, color: string, quality: VisualQuality, longHaul = false): void {
-    const scale = (point.scale ?? 1) * displayPreferences().packetSize;
-    const radius = (quality === 'low' ? 4 : 6.5) * (longHaul ? 1.38 : 1) * scale;
-    const glow = this.#context.createRadialGradient(point.x, point.y, 0, point.x, point.y, radius);
-    glow.addColorStop(0, withAlpha(color, 0.86));
-    glow.addColorStop(0.35, withAlpha(color, 0.42));
-    glow.addColorStop(1, withAlpha(color, 0));
-    this.#context.fillStyle = glow;
-    this.#context.beginPath();
-    this.#context.arc(point.x, point.y, radius, 0, Math.PI * 2);
-    this.#context.globalAlpha = this.#glow() * effectStrength();
-    this.#context.fill();
-    this.#context.globalAlpha = 1;
-    this.#context.fillStyle = displayColor(color);
-    this.#context.beginPath();
-    this.#context.arc(point.x, point.y, (quality === 'low' ? 2.1 : 2.45) * (longHaul ? 1.18 : 1) * scale, 0, Math.PI * 2);
-    const palette = scenePalette();
-    this.#context.strokeStyle = palette.outline;
-    this.#context.lineWidth = 1.8 * scale;
-    this.#context.stroke();
-    this.#context.fill();
-    this.#context.beginPath();
-    this.#context.fillStyle = palette.core;
-    this.#context.arc(point.x, point.y, scale, 0, Math.PI * 2);
-    this.#context.fill();
-    if (quality !== 'low') {
-      this.#context.strokeStyle = withAlpha(color, 0.9);
-      this.#context.lineWidth = 0.85;
+  #drawPacketCore(point: ScreenPoint, color: string, signature: PacketSignature, quality: VisualQuality, longHaul: boolean): void {
+    const scale = Math.max(.65, Math.min(1.35, point.scale ?? 1)) * displayPreferences().packetSize;
+    const gain = this.#glow() * effectStrength();
+    if (gain > 0) {
+      const radius = (quality === 'low' ? 4 : 6.5) * (longHaul ? 1.38 : 1) * scale;
+      const glow = this.#context.createRadialGradient(point.x, point.y, 0, point.x, point.y, radius);
+      glow.addColorStop(0, withAlpha(color, .86 * gain));
+      glow.addColorStop(.35, withAlpha(color, .42 * gain));
+      glow.addColorStop(1, withAlpha(color, 0));
+      this.#context.fillStyle = glow;
       this.#context.beginPath();
-      this.#context.arc(point.x, point.y, (longHaul ? 4.2 : 2.8) * scale, 0, Math.PI * 2);
-      this.#context.stroke();
+      this.#context.arc(point.x, point.y, radius, 0, Math.PI * 2);
+      this.#context.fill();
     }
+    drawPacketCore(this.#context, point, 3.45 * scale * (longHaul ? 1.15 : 1), color, signature);
   }
 
   #drawLongHaulMarker(
@@ -957,30 +947,6 @@ export class PacketAnimator {
     this.#context.fill();
   }
 
-  #drawRelaySpark(
-    point: { x: number; y: number },
-    toward: { x: number; y: number },
-    color: string,
-    timing: { progress: number; opacity: number },
-  ): void {
-    if (timing.opacity <= 0) return;
-    if (this.#gpu.batch.disc(point, 5 + timing.progress * 8, color, timing.opacity * .8, 2, true)) {
-      if (effectStrength() > .75) this.#gpu.batch.disc(point, 4, color, timing.opacity);
-      return;
-    }
-    const angle = Math.atan2(toward.y - point.y, toward.x - point.x);
-    const radius = 3 + easeOutCubic(timing.progress) * 5;
-    this.#context.strokeStyle = withAlpha(color, timing.opacity * 0.78);
-    this.#context.lineWidth = 1.1;
-    this.#context.beginPath();
-    surfaceArc(this.#context, point, radius);
-    this.#context.stroke();
-    this.#context.beginPath();
-    this.#context.moveTo(point.x + Math.cos(angle) * 3, point.y + Math.sin(angle) * 3);
-    this.#context.lineTo(point.x + Math.cos(angle) * 9, point.y + Math.sin(angle) * 9);
-    this.#context.stroke();
-  }
-
   #drawDestinationShimmer(
     point: ScreenPoint,
     color: string,
@@ -990,22 +956,7 @@ export class PacketAnimator {
   ): void {
     if (timing.opacity <= 0) return;
     const radius = 5 + easeOutCubic(timing.progress) * (simple ? (longHaul ? 12 : 8) : longHaul ? 22 : 14);
-    if (this.#gpu.batch.disc(point, radius, color, timing.opacity * .95, 2, true)) {
-      if (!simple && effectStrength() > .75) {
-        this.#gpu.batch.disc(point, radius * .58, color, timing.opacity * .42, 2, true);
-      }
-      return;
-    }
-    this.#context.strokeStyle = withAlpha(color, timing.opacity * 0.72);
-    this.#context.lineWidth = simple ? (longHaul ? 1.55 : 1.2) : longHaul ? 1.9 : 1.5;
-    this.#context.beginPath();
-    surfaceArc(this.#context, point, radius);
-    this.#context.stroke();
-    if (simple || effectStrength() <= .75) return;
-    this.#context.strokeStyle = withAlpha(color, timing.opacity * 0.42);
-    this.#context.beginPath();
-    surfaceArc(this.#context, point, radius * 0.58);
-    this.#context.stroke();
+    drawGroundRipple(this.#context, this.#gpu.batch, point, color, timing.progress, timing.opacity, radius, !simple);
   }
 
   #endpointGlow(point: { x: number; y: number }, color: string, opacity: number): void {
@@ -1096,12 +1047,6 @@ export class PacketAnimator {
   #point(endpoint: EndpointV2): ScreenPoint {
     return this.projection.projectEndpoint(endpoint);
   }
-}
-
-function cumulativeWeight(weights: readonly number[], index: number): number {
-  let total = 0;
-  for (let cursor = 0; cursor <= index; cursor += 1) total += weights[cursor] ?? 0;
-  return clamp(total);
 }
 
 function degreesToRadians(value: number): number {

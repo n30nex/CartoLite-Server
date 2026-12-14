@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { confirmControl, mountControlSignals, setControlState } from './controlSignals';
+import { confirmControl, displayMark, mountControlSignals, setControlState } from './controlSignals';
+import { STATION_GLYPHS } from './stationIcons';
 
 afterEach(() => {
   window.dispatchEvent(new Event('pagehide'));
   document.body.replaceChildren();
+  delete document.documentElement.dataset.terminal;
   vi.useRealTimers();
 });
 
@@ -42,4 +44,27 @@ it('replaces confirmations without letting an older timeout clear the new one', 
   confirmControl('Display reset');
   window.dispatchEvent(new Event('pagehide'));
   expect(status.textContent).toBe('');
+});
+
+it('uses a single accessible name per action and identical map and legend glyphs', () => {
+  document.body.innerHTML = `<button id="find-button"><svg aria-hidden="true"></svg>Find</button>
+    <button id="layers-summary"><svg aria-hidden="true"></svg>Layers</button>
+    <button id="display-button">${displayMark}Display</button>
+    <div id="legend-items">
+      <i class="node repeater"></i><i class="node companion"></i>
+      <i class="node room"></i><i class="node sensor"></i>
+    </div>`;
+  mountControlSignals();
+  expect([...document.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Find', 'Layers', 'Display']);
+  expect(document.querySelectorAll('button svg[aria-hidden=true]')).toHaveLength(3);
+  const paths = [...document.querySelectorAll('#legend-items svg[aria-hidden=true] path')].map(el => el.getAttribute('d'));
+  expect(paths).toEqual([STATION_GLYPHS.repeater, STATION_GLYPHS.companion, STATION_GLYPHS.room_server, STATION_GLYPHS.sensor]);
+  expect(new Set(paths).size).toBe(4);
+});
+
+it('retains character marks instead of installing station sprites in Terminal', () => {
+  document.body.innerHTML = '<div id="legend-items"><i class="node repeater"></i></div>';
+  document.documentElement.dataset.terminal = 'true';
+  mountControlSignals();
+  expect(document.querySelector('#legend-items svg')).toBeNull();
 });
