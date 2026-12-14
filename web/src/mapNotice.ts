@@ -30,8 +30,14 @@ export function attachMapNotice(map: MapLibreMap, container: HTMLElement): (mess
     container.dataset.mapErrorDetail = detail;
     show(`Some map details could not load. ${detail}`, detail);
   };
+  const onRouteFailure = () => show('Historical routes are unavailable on this device.');
+  container.addEventListener('cartolite-route-unavailable', onRouteFailure);
   map.on('error', onError);
-  map.once('remove', () => { map.off('error', onError); notice.remove(); });
+  map.once('remove', () => {
+    container.removeEventListener('cartolite-route-unavailable', onRouteFailure);
+    map.off('error', onError);
+    notice.remove();
+  });
   return show;
 }
 

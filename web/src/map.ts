@@ -266,7 +266,6 @@ export class LiveMap {
   #freshnessTimer: number;
   private renderEpoch = 0;
   private renderingScheduled = false;
-  private afterFirstPaint?: () => void;
   private firstStationSource?: () => string;
   private renderingSources = new Set<string>();
   #layersReady = false;
@@ -570,7 +569,11 @@ export class LiveMap {
     if (firstSnapshot) {
       this.firstStationSource = () => this.#clustersVisible && this.map.getZoom() < DETAIL_ZOOM - .15
         ? NODE_CLUSTER_SOURCE_ID : NODE_SOURCE_ID;
-      this.afterFirstPaint = () => this.#installRoleDetail();
+      // Street symbols belong to the station layer. Install them after the
+      // first draw, even if the terrain or a busy source is still settling.
+      if (this.map.getZoom() >= 10 && !document.documentElement.hasAttribute('data-terminal')) {
+        this.map.once('render', () => window.requestAnimationFrame(() => this.#installRoleDetail()));
+      }
     }
     this.markRendering();
   }
@@ -1943,10 +1946,7 @@ export class LiveMap {
       this.renderingScheduled = false;
       this.dismissMesh?.();
       this.container.dataset.renderState = 'idle';
-      const afterPaint = this.afterFirstPaint;
       this.firstStationSource = undefined;
-      this.afterFirstPaint = undefined;
-      afterPaint?.();
     };
     window.requestAnimationFrame(settle);
   }

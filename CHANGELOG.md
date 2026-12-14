@@ -3,7 +3,7 @@
 ## 0.21.0 · Three-view release review
 
 - Find and Follow show location and observer details to distinguish stations with the same name. The Ignore list keeps keyboard focus when another tab changes it.
-- Map waits for the visible station layer at startup, skips hidden cluster updates and keeps selected links in place when unrelated stations change.
+- Map waits for the visible station layer at startup, skips hidden cluster updates and keeps selected links in place when unrelated stations change. Street symbols can load while other layers are busy. If the detailed route shader fails, the same links use solid lines.
 - Netgraph keeps inspectors stable during live traffic, bounds tooltips and avoids redundant hover and camera work.
 - Terminal reuses its packet grid, clears old highlights and shows full cluster counts. Colour controls flag invalid values and announce slider units.
 - Restoring a cached page resumes a single feed, even if visibility and page restoration events arrive together.

@@ -15,6 +15,7 @@ export const frCA = {
   "Region layout reset": "Disposition des régions réinitialisée",
   "Route sounds are unavailable in this browser": "Sons indisponibles dans ce navigateur",
   "Some map details could not load.": "Certains détails de la carte sont indisponibles.",
+  "Historical routes are unavailable on this device.": "Les trajets historiques sont indisponibles sur cet appareil.",
   "Dismiss map notice": "Fermer l’avis de la carte",
   "Open Netgraph": "Ouvrir Netgraph",
   "Retry": "Réessayer",

@@ -761,9 +761,7 @@ describe('render readiness under continuous traffic', () => {
     const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => { frames.push(callback); return frames.length; });
     const view = Object.create(LiveMap.prototype);
     let sourceLoaded = false;
-    const afterFirstPaint = vi.fn();
     Object.assign(view, {
-      afterFirstPaint,
       container: document.createElement('div'), renderEpoch: 0, renderingScheduled: false,
       renderingSources: new Set<string>(), routesVisible: false,
       map: { getSource: () => ({}), isSourceLoaded: () => sourceLoaded },
@@ -771,7 +769,8 @@ describe('render readiness under continuous traffic', () => {
     try {
       view.container.dataset.snapshot = 'pending';
       let pointsReady = false;
-      view.firstStationSource = () => 'node-clusters';
+      const firstSource = vi.fn(() => 'node-clusters');
+      view.firstStationSource = firstSource;
       view.map.isSourceLoaded = (id: string) => id === 'node-clusters' ? pointsReady : sourceLoaded;
       view.markRendering(['regions']);
       expect(frames).toHaveLength(0);
@@ -791,11 +790,12 @@ describe('render readiness under continuous traffic', () => {
       frames.shift()!(32);
       expect(view.container.dataset.renderState).toBe('idle');
       expect(view.renderingScheduled).toBe(false);
-      expect(afterFirstPaint).toHaveBeenCalledOnce();
+      expect(view.firstStationSource).toBeUndefined();
+      const calls = firstSource.mock.calls.length;
       view.markRendering();
       frames.shift()!(48);
       frames.shift()!(64);
-      expect(afterFirstPaint).toHaveBeenCalledOnce();
+      expect(firstSource).toHaveBeenCalledTimes(calls);
     } finally { request.mockRestore(); }
   });
 });
