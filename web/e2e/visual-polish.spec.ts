@@ -109,10 +109,12 @@ for (const path of ['/', '/netgraph/', '/terminal/']) {
 
 for (const path of ['/', '/netgraph/']) {
   test('Visual polish silent layer and route samples stay inside the panel ' + path, async ({page}, info) => {
-    await visualFixture(page);
+    await visualFixture(page, 10.2, true);
     await page.goto(path);
     const root = page.locator('html');
     await expect(root).toHaveAttribute('data-fixture-stream', 'ready');
+    const stage = page.locator(path === '/netgraph/' ? '#netgraph-stage' : '#map');
+    await expect(stage).toHaveAttribute('data-render-state', 'idle');
     if (path === '/') {
       await page.locator('#layers-summary').click();
       await expect(page.locator('#routes-button .layer-sample')).toBeVisible();
@@ -125,6 +127,10 @@ for (const path of ['/', '/netgraph/']) {
     await scene.evaluate(el => el.scrollIntoView({block:'center'}));
     await scene.click();
     await expect(scene).toHaveAttribute('aria-pressed','true');
+    // Switching dark to light must never leave dark ink on a fading dark panel.
+    const panelTransitions = await panel.evaluate(el => getComputedStyle(el).transitionProperty.split(',').map(p => p.trim()));
+    expect(panelTransitions).not.toContain('background-color');
+    await expect(stage).toHaveAttribute('data-render-state', 'idle');
     if (path !== '/') await page.screenshot({path:info.outputPath('graph-picker.png')});
     const presets = panel.locator('[data-samples="preset"]');
     await expect(presets.getByRole('button')).toHaveCount(6);

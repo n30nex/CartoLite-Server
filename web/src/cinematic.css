@@ -1,6 +1,6 @@
 /* Cinematic chrome is shared by Map and Netgraph; the scene keeps the space. */
 html:root[data-cinematic] { --dock-bottom: max(12px, calc(env(safe-area-inset-bottom) + 8px)); --dock-height: 42px; }
-html:root .glass { border-radius:var(--radius-panel); color:var(--ink); background:var(--panel-solid); border:1px solid var(--panel-border); box-shadow:var(--panel-shadow); backdrop-filter:none; -webkit-backdrop-filter:none; transition:border-color 180ms,background-color 180ms; }
+html:root .glass { border-radius:var(--radius-panel); color:var(--ink); background:var(--panel-solid); border:1px solid var(--panel-border); box-shadow:var(--panel-shadow); backdrop-filter:none; -webkit-backdrop-filter:none; transition:border-color 180ms; }
 html:root[data-cinematic] .controls { position: fixed; top: auto; right: auto; bottom: var(--dock-bottom); left: 50%; transform: translateX(-50%); display: flex; flex-wrap: nowrap; gap: 2px; max-width: calc(100vw - 24px); border-radius: 18px; padding: 4px; z-index: 20; }
 html:root[data-cinematic] .toolbar { position: static; }
 html:root[data-cinematic] .topbar { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 12px; right: auto; width: auto; border-radius: 14px; z-index: 12; }
