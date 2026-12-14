@@ -23,9 +23,12 @@ export function loadRegionLayout(): RegionLayoutPreferences {
   try { return normalizeRegionLayout(JSON.parse(localStorage.getItem(REGION_LAYOUT_KEY) ?? 'null')); }
   catch { return normalizeRegionLayout(null); }
 }
-export function saveRegionLayout(value: RegionLayoutPreferences): boolean {
-  try { localStorage.setItem(REGION_LAYOUT_KEY, JSON.stringify(value)); return true; }
-  catch { return false; }
+export function saveRegionLayout(value: RegionLayoutPreferences, filterChanged = true): boolean {
+  try {
+    const saved = filterChanged ? value : { ...value, regions: loadRegionLayout().regions };
+    localStorage.setItem(REGION_LAYOUT_KEY, JSON.stringify(saved));
+    return true;
+  } catch { return false; }
 }
 export function regionOffsetLimit(layout: NetgraphLayout): number {
   const b = layout.bounds;

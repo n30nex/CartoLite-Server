@@ -1,3 +1,6 @@
+import { setCopy } from '../language';
+import { mountRegionPreview } from './regionPreview';
+import { normalizeRegionLayout, REGION_LAYOUT_KEY } from './regionLayout';
 import { confirmControl } from '../controlSignals';
 import { graphTemplate } from './cameraControls';
 import type { NetgraphRenderer } from './renderer';
@@ -26,8 +29,33 @@ export function mountRegionControls(graph: NetgraphRenderer, host: HTMLElement, 
     sync(); changed();
   });
   const layout = graphTemplate<HTMLDetailsElement>('graph-layout-ui');
-  document.getElementById('display-panel')!.append(layout);
+  const panel = document.getElementById('display-panel')!;
+  panel.insertBefore(layout, panel.querySelector(':scope > .display-settings'));
+  const previewToggle = document.createElement('button');
+  previewToggle.className = 'layout-routes';
+  previewToggle.type = 'button';
+  setCopy(previewToggle, 'Historical routes');
+  layout.querySelector('summary')!.after(previewToggle);
+  previewToggle.addEventListener('click', () => routes.click());
+  const badge = document.createElement('span');
+  badge.className = 'layout-badge'; badge.setAttribute('aria-hidden', 'true');
+  layout.querySelector('summary')!.append(badge);
+  const saved = layout.querySelector<HTMLElement>('[data-save-state]')!;
+  saved.setAttribute('role', 'status');
+  try { void localStorage.getItem(REGION_LAYOUT_KEY); }
+  catch { stage.dataset.layoutSaved = 'false'; }
   const spacing = layout.querySelector('input')!, output = layout.querySelector('output')!, move = layout.querySelector('select')!;
+  const preview = mountRegionPreview(panel, layout, graph, move);
+  const storage = (event: StorageEvent) => {
+    if (event.key !== REGION_LAYOUT_KEY && event.key !== null) return;
+    try {
+      if (event.storageArea && event.storageArea !== localStorage) return;
+      const value: unknown = JSON.parse(event.newValue ?? 'null');
+      if (event.newValue !== null && (!value || typeof value !== 'object' || Array.isArray(value))) return;
+      graph.syncRegionAppearance(normalizeRegionLayout(value));
+    } catch { /* Keep this view when storage is blocked or malformed. */ }
+  };
+  window.addEventListener('storage', storage);
   let lastAreas: ReturnType<NetgraphRenderer['regions']> | undefined, lastRegions: string[] | null | undefined, signature = '';
   const applyFilter = (values: string[] | null) => { navigate(); graph.setRegions(values); sync(); changed(); };
   menu.querySelector('[data-all]')!.addEventListener('click', () => applyFilter(null));
@@ -55,7 +83,16 @@ export function mountRegionControls(graph: NetgraphRenderer, host: HTMLElement, 
   function sync(): void {
     const prefs = graph.regionLayout(), areas = graph.regions();
     document.getElementById('display-button')?.toggleAttribute('data-filtered', prefs.regions !== null || !prefs.routes || (stage.dataset.focusMode ?? 'all') !== 'all');
-    spacing.value = String(prefs.spacing); output.value = `${Math.round(prefs.spacing * 100)}%`;
+    const percent = Math.round(prefs.spacing * 100) + '%';
+    if (output.value !== percent) {
+      spacing.value = String(prefs.spacing); output.value = percent;
+      badge.textContent = percent;
+      spacing.setAttribute('aria-valuetext', percent);
+    }
+    if (previewToggle.getAttribute('aria-pressed') !== String(prefs.routes)) {
+      previewToggle.setAttribute('aria-pressed', String(prefs.routes));
+    }
+    preview.refresh();
     routes.setAttribute('aria-pressed', String(prefs.routes)); routes.classList.toggle('selected', prefs.routes);
     summary.textContent = `Regions · ${prefs.regions === null ? 'All' : prefs.regions.length}`;
     const focused = stage.dataset.focusMode ?? 'all';
@@ -65,8 +102,11 @@ export function mountRegionControls(graph: NetgraphRenderer, host: HTMLElement, 
       scope.textContent = description;
     }
     clear.disabled = prefs.regions === null && focused === 'all';
-    layout.querySelector('[data-save-state]')!.textContent = stage.dataset.layoutSaved === 'false'
-      ? 'Kept for this visit; storage unavailable.' : 'Saved on this device.';
+    if (saved.dataset.stored !== (stage.dataset.layoutSaved ?? 'unknown')) {
+      saved.dataset.stored = stage.dataset.layoutSaved ?? 'unknown';
+      setCopy(saved, stage.dataset.layoutSaved === 'false'
+        ? 'Kept for this visit; storage unavailable.' : 'Saved on this device.');
+    }
     if (areas !== lastAreas || prefs.regions !== lastRegions) {
       lastAreas = areas; lastRegions = prefs.regions;
       const entries = new Map(areas.map(a => [a.code, [a.name, ...(a.aliases ?? [])]]));
@@ -88,8 +128,12 @@ export function mountRegionControls(graph: NetgraphRenderer, host: HTMLElement, 
         list.scrollTop = scroll; filterList();
       }
       for (const input of list.querySelectorAll<HTMLInputElement>('input')) input.checked = prefs.regions === null || prefs.regions.includes(input.dataset.region!);
+      for (const option of move.options) option.disabled = prefs.regions !== null && !prefs.regions.includes(option.value);
+      if (move.selectedIndex < 0 || move.selectedOptions[0]?.disabled) move.selectedIndex = [...move.options].findIndex(option => !option.disabled);
     }
+    move.disabled = move.selectedIndex < 0;
+    for (const button of layout.querySelectorAll<HTMLButtonElement>('[data-move]')) button.disabled = move.disabled;
   }
   sync();
-  return { sync, destroy() { resize?.disconnect(); window.removeEventListener('resize', measure); document.removeEventListener('pointerdown', dismiss); menu.remove(); routes.remove(); scope.remove(); layout.remove(); } };
+  return { sync, refreshPreview: preview.refresh, destroy() { preview.destroy(); window.removeEventListener('storage', storage); resize?.disconnect(); window.removeEventListener('resize', measure); document.removeEventListener('pointerdown', dismiss); menu.remove(); routes.remove(); scope.remove(); layout.remove(); } };
 }

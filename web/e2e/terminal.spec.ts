@@ -242,6 +242,19 @@ test('Terminal presets keep real routes above every drawing mode and load the se
   let sequence=0;
   for(const [preset,mode,font] of [['ansi','0','mono'],['amber','0','mono'],['green','0','mono'],['cga','2','pixel'],['ega','1','vt323'],['cell','3','mono']]) {
     await openMapOptions(page);await page.getByLabel('Terminal palette').selectOption(preset!);
+    const tile = page.locator(`[data-phosphor="${preset}"]`);
+    await expect(tile).toHaveAttribute('aria-pressed','true');
+    await expect(page.locator('.terminal-preview')).toHaveAttribute('data-drawing', ['braille','ascii','blocks','cell'][Number(mode)]!);
+    if (preset === 'ansi') {
+      const picker = page.locator('.terminal-presets');
+      await expect(picker.locator('button')).toHaveCount(6);
+      await picker.evaluate(el => el.scrollIntoView({block:'center'}));
+      expect(await picker.evaluate(el => el.scrollWidth <= el.clientWidth + 1 && [...el.querySelectorAll('button')].every(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.width >= 44 && rect.height >= 44;
+      }))).toBe(true);
+      await page.screenshot({path:info.outputPath('terminal-swatches.png')});
+    }
     await page.keyboard.press('Escape');
     await expect(page.locator('#map')).toHaveAttribute('data-terminal-drawing',mode!);
     await expect(page.locator('html')).toHaveAttribute('data-terminal-font',font!);
@@ -254,6 +267,29 @@ test('Terminal presets keep real routes above every drawing mode and load the se
     await page.screenshot({path:info.outputPath(`preset-${preset}.png`)});
   }
   expect(errors).toEqual([]);
+});
+
+test('Terminal swatches keep working with blocked storage in a narrow drawer', async ({page}) => {
+  await page.setViewportSize({width:320,height:640});
+  await visualFixture(page,10.2,true);
+  await page.addInitScript(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key,value) {
+      if (key === 'cartolite-terminal-v2') throw new DOMException('Blocked','SecurityError');
+      set.call(this,key,value);
+    };
+  });
+  await page.goto('/terminal/');
+  await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-active','1');
+  await openMapOptions(page);
+  await page.locator('[data-phosphor="ega"]').click();
+  await expect(page.locator('.terminal-storage-note')).toBeVisible();
+  await expect(page.locator('.terminal-preview')).toHaveAttribute('data-drawing','ascii');
+  await expect(page.locator('html')).toHaveAttribute('data-terminal-palette','ega');
+  await expect(page.locator('.terminal-presets [aria-pressed=true]')).toHaveCount(1);
+  expect(await page.locator('.terminal-settings').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await page.locator('[data-reset-terminal]').click();
+  await expect(page.locator('html')).toHaveAttribute('data-terminal-palette','ansi');
 });
 
 test('Terminal starts with the requested layers and Neon appearance without overwriting Map defaults',async({page},info)=>{
@@ -293,6 +329,7 @@ test('Terminal colour and typography editor preserves other views, survives refr
   await page.keyboard.press('Escape');
   const saved=await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage).filter(([key])=>!key.startsWith('cartolite-terminal')&&!key.includes(':view:'))));
   await openMapOptions(page);
+  await expect(page.locator('.terminal-custom')).toBeVisible();
   await page.getByText('Typography',{exact:true}).click();
   await expect(page.getByLabel('Terminal map font size')).toHaveValue('16');
   await page.getByLabel('Terminal map font',{exact:true}).selectOption('vt323');
@@ -320,6 +357,14 @@ test('Terminal colour and typography editor preserves other views, survives refr
   await openMapOptions(page);await page.getByRole('button',{name:'Reset Terminal display',exact:true}).click();
   await expect(other.locator('html')).toHaveAttribute('data-terminal-palette','ansi');
   await expect(other.locator('html')).toHaveAttribute('data-terminal-font','mono');
+  await openMapOptions(other);
+  await expect(other.locator('[data-phosphor="ansi"]')).toHaveAttribute('aria-pressed','true');
+  const streams = await other.locator('html').getAttribute('data-fixture-streams-opened');
+  expect(streams).toBeTruthy();
+  await other.locator('[data-phosphor="cga"]').press('Enter');
+  await expect(page.locator('[data-phosphor="cga"]')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('.terminal-preview')).toHaveAttribute('data-drawing','blocks');
+  await expect(other.locator('html')).toHaveAttribute('data-fixture-streams-opened',streams!);
   await other.close();
 });
 

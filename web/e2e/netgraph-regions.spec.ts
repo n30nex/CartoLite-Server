@@ -44,6 +44,12 @@ test('spacing and dragging survive refresh while live packets keep their routes 
   await page.getByLabel('Region spacing', { exact: true }).focus(); await page.keyboard.press('Home');
   for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowRight');
   await expect(stage).toHaveAttribute('data-region-spacing', '2');
+  const preview = page.locator('.region-preview');
+  await expect(preview).toHaveAttribute('data-regions', '2');
+  await expect(preview).toHaveAttribute('data-links', '2');
+  await expect(page.getByLabel('Region spacing', { exact: true })).toHaveAttribute('aria-valuetext', '200%');
+  await preview.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('netgraph-layout-preview.png') });
   await expect(stage).toHaveAttribute('data-visible-routes', '2');
   const moving = await page.getByLabel('Region to move', { exact: true }).locator('option').evaluateAll(options =>
     (options as HTMLOptionElement[]).find(o => o.textContent!.includes('Toronto') || o.textContent!.includes('43.5'))!.value);
@@ -162,4 +168,34 @@ test('checkbox regions filter topology, search and Follow and retain their devic
   await page.screenshot({ path: info.outputPath('netgraph-region-filter.png') });
   await graphFilters(page); await page.locator('#region-filter > summary').click(); await page.locator('[data-all]').click();
   await expect(stage).toHaveAttribute('data-visible-routes', '2'); await expect(stage).toHaveAttribute('data-areas', '2');
+});
+
+test('region layout and route visibility sync without moving another tab or changing selection @regions', async ({ page, context }, info) => {
+  test.skip(info.project.name !== 'desktop', 'two desktop tabs');
+  await fixture(page); await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/netgraph/');
+  const stage = page.locator('#netgraph-stage');
+  await expect(stage).toHaveAttribute('data-areas', '2');
+  await page.locator('#find-button').click(); await page.locator('#node-search').fill('Visual Alpha');
+  await page.locator('.node-search-result').first().click();
+  await expect(stage).toHaveAttribute('data-selected-node-id', 'visual-a');
+  await expect(stage).toHaveAttribute('data-render-state', 'idle');
+  const center = await stage.getAttribute('data-view-center'), scale = await stage.getAttribute('data-view-scale');
+  const next = await context.newPage();
+  try {
+    await fixture(next); await next.goto('/netgraph/');
+    await expect(next.locator('#netgraph-stage')).toHaveAttribute('data-areas', '2');
+    await layoutPanel(next);
+    await next.getByLabel('Region spacing', { exact: true }).press('End');
+    await next.locator('.layout-routes').click();
+    await expect(next.locator('.region-preview')).toHaveAttribute('data-links', '0');
+    await expect(stage).toHaveAttribute('data-region-spacing', '4');
+    await expect(stage).toHaveAttribute('data-history-routes', 'false');
+    await expect(stage).toHaveAttribute('data-view-center', center!);
+    await expect(stage).toHaveAttribute('data-view-scale', scale!);
+    await expect(stage).toHaveAttribute('data-selected-node-id', 'visual-a');
+    await next.locator('.graph-layout [data-reset]').click();
+    await expect(stage).toHaveAttribute('data-region-spacing', '1');
+    await expect(stage).toHaveAttribute('data-history-routes', 'false');
+    await expect(stage).toHaveAttribute('data-visible-routes', '2');
+  } finally { await next.close(); }
 });

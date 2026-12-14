@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.19.0 · Visual layer picker
+
+- Open **Layers** to compare map styles and see how terrain, buildings and labels look. Choose an interface colour and packet effects from the swatches.
+- Pick one of six route styles. The silent sample updates as you adjust line width, glow and trails in **Advanced route styling**.
+- In Netgraph, open **Display → Region layout** to preview the graph from above as you adjust spacing or move one region. Hide historical routes to watch live packets on their own.
+- In Terminal, open **Layers → Appearance** to try six palettes and see how your glyphs, fonts, colours and glow work together. Reset the display to return to BBS.
+- Select a station to see when it was last heard, its neighbours and the latest packet category on each confirmed link. Open terrain and scope details when available. **Ignore in Follow** skips a station without hiding its traffic.
+- Map and Netgraph remain the defaults. Set `EXTRA_PAGES=terminal` to offer Terminal. Upgrade with `ghcr.io/n30nex/cartolite-server:0.19.0` or its release digest.
+
+The public traffic API, route interpretation and checkpoint format stay unchanged. See the [roadmap](docs/roadmap.md) and [deployment](docs/deployment.md).
+
 ## 0.18.0 · Compact controls
 
 - Find moves to the upper right on Map, Netgraph and Terminal. Press **/** to search, use the arrow keys to choose a node and press **Enter** to inspect it.

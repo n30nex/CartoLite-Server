@@ -1,3 +1,4 @@
+import { t } from './language';
 import type { NodeV2, RouteSegmentView } from './types';
 import type { Coordinate } from './worldGeometry';
 import { longitudeDelta } from './worldGeometry';
@@ -41,8 +42,8 @@ export class LinkProfile {
   private constructor(key: string, private readonly a: NodeV2, private readonly b: NodeV2, private readonly cursor?: Cursor) {
     this.key = key;
     this.root.className = 'link-profile';
-    this.#summary.textContent = 'Terrain · ' + kilometres(endpointDistanceKM(a, b));
-    this.#summary.setAttribute('aria-label', 'Terrain profile');
+    this.#summary.textContent = t('Terrain') + ' · ' + kilometres(endpointDistanceKM(a, b));
+    this.#summary.setAttribute('aria-label', t('Terrain profile'));
     this.root.append(this.#summary);
     this.root.addEventListener('toggle', () => {
       if (!this.root.isConnected) return;
@@ -73,7 +74,7 @@ export class LinkProfile {
     this.#controller = controller;
     const status = document.createElement('div');
     status.setAttribute('role', 'status');
-    status.textContent = 'Reading terrain…';
+    status.textContent = t('Reading terrain…');
     this.root.append(status);
     try {
       const { transect, loadElevation } = await import('./elevation');
@@ -121,13 +122,13 @@ export class LinkProfile {
       }
       const scrub = document.createElement('input');
       scrub.type = 'range'; scrub.min = '0'; scrub.max = String(steps); scrub.value = String(steps / 2);
-      scrub.setAttribute('aria-label', 'Position along connection');
+      scrub.setAttribute('aria-label', t('Position along connection'));
       const readout = document.createElement('output');
       const update = (mark: boolean) => {
         const i = Number(scrub.value);
         const item = samples[i]!;
         const distance = endpointDistanceKM(this.a, { ...this.a, lng: item.point[0], lat: item.point[1] });
-        readout.textContent = kilometres(distance) + ' · ' + (heights[i] == null ? 'No sample' : metres(heights[i])) + ' · Peak ' + metres(high);
+        readout.textContent = kilometres(distance) + ' · ' + (heights[i] == null ? t('No sample') : metres(heights[i])) + ' · ' + t('Peak') + ' ' + metres(high);
         scrub.setAttribute('aria-valuetext', readout.textContent);
         if (mark) this.cursor?.(item.point);
       };
@@ -140,18 +141,18 @@ export class LinkProfile {
       plot.append(canvas, this.#dot, scrub);
       const note = document.createElement('div');
       note.className = 'profile-note';
-      note.append(known.length < heights.length ? 'Partial terrain. ' : '', 'Ground only · ');
+      note.append(known.length < heights.length ? t('Partial terrain.') + ' ' : '', t('Ground only') + ' · ');
       const source = document.createElement('a');
       source.href = 'https://github.com/tilezen/joerd/blob/master/docs/attribution.md';
-      source.target = '_blank'; source.rel = 'noopener noreferrer'; source.textContent = 'Mapzen sources';
+      source.target = '_blank'; source.rel = 'noopener noreferrer'; source.textContent = t('Mapzen sources');
       note.append(source);
       this.root.replaceChildren(this.#summary, labels, plot, readout, note);
       current = this;
     } catch {
       if (controller.signal.aborted) return;
-      status.textContent = 'Terrain unavailable. ';
+      status.textContent = t('Terrain unavailable.') + ' ';
       const retry = document.createElement('button');
-      retry.type = 'button'; retry.textContent = 'Retry';
+      retry.type = 'button'; retry.textContent = t('Retry');
       retry.onclick = () => { void this.#load(); };
       status.append(retry);
     }

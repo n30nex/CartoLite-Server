@@ -1,5 +1,6 @@
 import { confirmControl } from './controlSignals';
 import './display.css';
+import { mountVisualPicker } from './visualPicker';
 import { mountLanguage } from './language';
 import { mountViewingModes } from './viewingModes';
 import { TERMINAL_PAGE } from './preferences';
@@ -13,14 +14,14 @@ export function mountDisplayControls(parent: HTMLElement, surface: 'map' | 'netg
   section.setAttribute('aria-label', 'Shared display settings');
   section.innerHTML = `${surface === 'netgraph' ? `<label>Scene<select data-display="basemap" aria-label="Scene style"><option value="dark">Night</option><option value="light">Daylight</option><option value="streets">Paper</option></select></label>` : ''}
     ${surface !== 'map' ? `<label>Interface<select data-display="theme" aria-label="Interface theme"><option value="map">Match scene</option><option value="dark">Dark</option><option value="light">Light</option></select></label>` : ''}
-    ${!TERMINAL_PAGE ? `<label>Palette<select data-display="palette" aria-label="Interface palette">${Object.entries(INTERFACE_PALETTES).map(([id,name])=>`<option value="${id}">${name}</option>`).join('')}</select></label><div class="palette-preview" aria-label="Interface palette preview"><i aria-hidden="true"></i><strong>CartoLite</strong><span>Live mesh</span><b aria-hidden="true"></b></div>` : ''}
+    ${!TERMINAL_PAGE ? `<label>Palette<select data-display="palette" aria-label="Interface palette">${Object.entries(INTERFACE_PALETTES).map(([id,name])=>`<option value="${id}">${name}</option>`).join('')}</select></label>` : ''}
     <label>Effects<select data-display="effects" aria-label="Effects intensity"><option value="spectacle">Spectacle</option><option value="calm">Calm</option><option value="minimal">Minimal</option></select></label>
     <label>Detail<select data-display="detail" aria-label="Detail level"><option value="auto">Automatic</option><option value="complete">Complete</option></select></label>
     <label>Graphics<select data-display="quality" aria-label="Graphics quality"><option value="auto">Automatic</option><option value="high">High</option><option value="economy">Economy</option></select></label>
     <label>Motion<select data-display="motion" aria-label="Motion preference"><option value="system">System</option><option value="full">Full</option><option value="reduced">Reduced</option></select></label>
     <label>Text<select data-display="textSize" aria-label="Text size"><option value="standard">Standard</option><option value="large">Large</option></select></label>
     <label>Route style<select data-display="preset" aria-label="Route style">${Object.keys(ROUTE_PRESETS).map((id) => `<option value="${id}">${id[0]!.toUpperCase()}${id.slice(1)}</option>`).join('')}<option value="custom">Custom</option></select></label>
-    <div class="route-preview" aria-label="Silent route style preview"><i></i><b></b><span>Preview · silent</span></div>
+    <div class="route-preview" aria-label="Silent route style preview"></div>
     <details class="display-advanced"><summary>Advanced route styling</summary>
       <label>Line pattern<select data-display="pattern" aria-label="Line pattern"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option></select></label>
       ${([
@@ -41,6 +42,7 @@ export function mountDisplayControls(parent: HTMLElement, surface: 'map' | 'netg
   mountLanguage(section);
   parent.append(section);
   if (document.querySelector('#app, #netgraph-app')) mountViewingModes(section);
+  const syncPicker = mountVisualPicker(parent, section, surface);
   const sync = (): void => {
     const settings = displayPreferences();
     for (const input of section.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-display]')) input.value = String(settings[input.dataset.display as keyof DisplayPreferences]);
@@ -48,11 +50,7 @@ export function mountDisplayControls(parent: HTMLElement, surface: 'map' | 'netg
       const value = Number(settings[output.dataset.output as keyof DisplayPreferences]);
       output.value = `${output.dataset.unit === '%' ? Math.round(value * 100) : Number(value.toFixed(1))}${output.dataset.unit}`;
     }
-    section.style.setProperty('--preview-width', `${settings.width}px`);
-    section.style.setProperty('--preview-glow', `${settings.glow * 10}px`);
-    section.style.setProperty('--preview-opacity', String(settings.opacity));
-    section.style.setProperty('--preview-head', `${5 * settings.packetSize}px`);
-    section.style.setProperty('--preview-tail', `${30 * settings.trailLength}px`);
+    syncPicker(settings);
     section.dataset.pattern = settings.pattern;
   };
   section.addEventListener('input', (event) => {
@@ -65,7 +63,8 @@ export function mountDisplayControls(parent: HTMLElement, surface: 'map' | 'netg
     if (!(input instanceof HTMLSelectElement) || !input.dataset.display) return;
     const key = input.dataset.display;
     if (key === 'preset') {
-      if (input.value !== 'custom') updateDisplay({ preset: input.value as DisplayPreferences['preset'], ...ROUTE_PRESETS[input.value as keyof typeof ROUTE_PRESETS] });
+      if (input.value === 'custom') updateDisplay({ preset: 'custom' });
+      else updateDisplay({ preset: input.value as DisplayPreferences['preset'], ...ROUTE_PRESETS[input.value as keyof typeof ROUTE_PRESETS] });
     } else updateDisplay({ [key]: input.value, ...(key === 'pattern' ? { preset: 'custom' as const } : {}) });
   });
   section.querySelector('.display-reset')?.addEventListener('click', () => { updateDisplay({ preset: DEFAULT_DISPLAY.preset, ...ROUTE_PRESETS[DEFAULT_DISPLAY.preset === 'neon' ? 'neon' : 'crisp'] }); confirmControl('Route style reset'); });

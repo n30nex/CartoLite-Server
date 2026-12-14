@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
 
-[What changed in 0.18.0](docs/releases/0.18.0.md) · Open **Find** at the upper right or press **/** to search for a node. Switch views from the dock.
+[What changed in 0.19.0](docs/releases/0.19.0.md) · Preview map layers, route styles, Netgraph layouts and Terminal palettes. Select a station to inspect its latest connections.
 
 # CartoLite Server
 
@@ -10,9 +10,9 @@
 
 Turn a MeshCore MQTT feed into a geographic map, an interactive topology diagram and an optional ASCII map. One small service, no database, and no map key required. Published images run on **Intel/AMD and ARM64**, including 64-bit Raspberry Pi hosts.
 
-![CartoLite map with scope controls](https://github.com/n30nex/CartoLite-Server/releases/download/v0.18.0/scope-focus-1280.png)
+![CartoLite map with scope controls](https://github.com/n30nex/CartoLite-Server/releases/download/v0.19.0/scope-focus-1280.png)
 
-*Current-release interface, captured in Actions with synthetic traffic. [More screenshots and verification](https://github.com/n30nex/CartoLite-Server/releases/latest).*
+*Screenshots use synthetic traffic. [More screenshots and verification](https://github.com/n30nex/CartoLite-Server/releases/latest).*
 
 ## Live examples
 
@@ -70,13 +70,26 @@ Open the current view button to switch destinations. Select a station first to c
 To add Terminal, set "EXTRA_PAGES=terminal" in .env and recreate the service with the matching Compose file. Leave the value empty for Map and Netgraph only. Existing lists with retired page names still start. See the [upgrade guide](docs/deployment.md#choose-the-pages-on-your-server).
 
 <p>
-  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.18.0/find-map.png" width="49%" alt="Searching for a station on the map">
-  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.18.0/netgraph-inspected-traffic.png" width="49%" alt="Inspecting a station in Netgraph">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.19.0/find-map.png" width="49%" alt="Searching for a station on the map">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.19.0/netgraph-inspected-traffic.png" width="49%" alt="Inspecting a station in Netgraph">
+</p>
+
+## Preview your settings
+
+Compare the map styles and layers, then fine-tune lines, glow and trails in the route sample. The previews are silent. In Netgraph the top-down view follows your region spacing and placement. In Terminal the sample combines your colours, fonts and characters.
+
+<p>
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.19.0/layer-picker.png" width="49%" alt="Map layer illustrations and style swatches">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.19.0/route-picker.png" width="49%" alt="Route presets and line preview">
+</p>
+<p>
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.19.0/graph-picker.png" width="49%" alt="Top-down preview of Netgraph regions and links">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.19.0/terminal-swatches.png" width="49%" alt="Terminal palette swatches and sample scene">
 </p>
 
 ## Built for everyday use
 
-The dock keeps **Follow**, **3D** and **Sound** within reach. Open a tip in Layers or Display for more detail. Press **Escape** to close the tip and keep editing.
+Open **Find** at the upper right or press **/** to search for a node. The dock keeps **Follow**, **3D** and **Sound** within reach. Open a tip in Layers or Display for more detail. Press **Escape** to close the tip and keep editing.
 
 **Follow → Ignore** skips the selected nodes in every Follow area. Pick a node from the current activity, search by label or use **Ignore in Follow** on its card. **Allow** and **Clear list** undo the choice. This browser remembers the list for this site. Packets still animate and sound as usual.
 

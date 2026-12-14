@@ -25,6 +25,7 @@ export interface DisplayPreferences {
 
 export const DISPLAY_STORAGE_KEY = UI_STORAGE_KEY.replace(':ui:', ':display:').replace(':terminal-ui:', ':terminal-display:');
 export const DISPLAY_EVENT = 'cartolite:display-change';
+export const SCENE_BACKGROUND = { dark: '#071319', streets: '#f0eadb', light: '#eef1ee' } as const;
 export const ROUTE_PRESETS = {
   crisp: { pattern: 'solid', width: 1.6, opacity: 0.8, glow: 0.15, packetSize: 1, trailLength: 1, residueSeconds: 15 },
   neon: { pattern: 'solid', width: 2, opacity: 0.9, glow: 0.85, packetSize: 1.15, trailLength: 1.3, residueSeconds: 25 },
@@ -110,8 +111,8 @@ export function canvasColorWithAlpha(color: string, alpha: number): string {
   const value = Number.parseInt(resolved.startsWith('#') ? resolved.slice(1) : 'ffffff', 16);
   return `rgba(${(value >> 16) & 255},${(value >> 8) & 255},${value & 255},${Math.max(0, Math.min(1, alpha))})`;
 }
-export function lineDash(width = current.width): number[] {
-  return current.pattern === 'dashed' ? [width * 4, width * 3] : current.pattern === 'dotted' ? [0.01, width * 2.7] : [];
+export function lineDash(width = current.width, pattern = current.pattern): number[] {
+  return pattern === 'dashed' ? [width * 4, width * 3] : pattern === 'dotted' ? [0.01, width * 2.7] : [];
 }
 export function residueLifetime(): number { return current.residueSeconds * 1000; }
 export function displayResidueAge(age: number): number { return age * 45_000 / Math.max(1, residueLifetime()); }
@@ -183,7 +184,7 @@ export function applyDisplayChrome(): void {
   // UI panels may have different brightness from the scene underneath.
   const uiPalette = packetPalette(!root.hasAttribute('data-terminal') && root.dataset.theme === 'light');
   for (const [kind, color] of Object.entries(uiPalette)) root.style.setProperty(`--ui-kind-${kind.toLowerCase()}`, color);
-  root.style.setProperty('--scene-background', current.basemap === 'dark' ? '#071319' : current.basemap === 'streets' ? '#f0eadb' : '#eef1ee');
+  root.style.setProperty('--scene-background', SCENE_BACKGROUND[current.basemap]);
   for (const el of document.querySelectorAll<HTMLElement>('[data-kind]')) {
     const color = packetPalette()[el.dataset.kind as keyof typeof DARK_KINDS];
     if (color) el.style.setProperty('--route-color', color);

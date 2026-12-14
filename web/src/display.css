@@ -14,12 +14,6 @@ button,select,input { font:inherit; }
 .display-reset { width: 100%; min-height: 44px; margin-top: 8px; border: 1px solid var(--panel-border, #41636a); border-radius:var(--radius-control); background: var(--field-bg, #07141a); color: var(--ink-strong, #efffff); cursor: pointer; }
 .display-note { margin: 0; font-size: 11px; line-height: 1.5; color: var(--muted, #9fb2bf); }
 .route-preview { position: relative; height: 54px; overflow: hidden; border-radius:var(--radius-control); background: var(--scene-background, #071319); color: var(--kind-text, #ff75b5); }
-.route-preview i { position: absolute; left: 12%; right: 12%; top: 18px; border-top: var(--preview-width) solid currentColor; opacity: var(--preview-opacity); filter: drop-shadow(0 0 var(--preview-glow) currentColor); }
-[data-pattern="dashed"] .route-preview i { border-top-style: dashed; }
-[data-pattern="dotted"] .route-preview i { border-top-style: dotted; }
-.route-preview b { position: absolute; width: var(--preview-head); height: var(--preview-head); top: calc(18px - var(--preview-head) / 2); left: 62%; border-radius: 50%; background: currentColor; box-shadow: 0 0 var(--preview-glow) currentColor; }
-.route-preview b::before { content: ''; position: absolute; right: 0; top: 35%; height: 30%; width: var(--preview-tail); background: linear-gradient(90deg, transparent, currentColor); }
-.route-preview span { position: absolute; left: 12px; bottom: 5px; font-size: 10px; color: var(--kind-other, #9caebd); }
 .display-disclosure { position: relative; }
 .display-panel { position: absolute; top: calc(100% + 8px); right: 0; width: min(320px, calc(100vw - 32px)); max-height: calc(100dvh - 150px); padding: 12px; border-radius: 12px; overflow: auto; z-index: 10; }
 .display-panel[hidden] { display: none; }

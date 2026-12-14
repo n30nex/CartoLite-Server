@@ -12,6 +12,8 @@ describe('Netgraph connection inspection', () => {
     const root = createRouteInspector(document, [route], new Map([['a', a], ['b', b]]), { window: '15 minutes', onClose: vi.fn(), onSelectRoute: vi.fn(), onSelectNode });
     expect(root.querySelector('img')).toBeNull();
     expect(root.textContent).toContain(a.label);
+    expect(root.querySelector('time')!.dateTime).toBe(new Date(route.lastHeard).toISOString());
+    expect(root.querySelector('dd[data-kind]')?.textContent).toBe('Trace');
     expect(root.textContent).toContain('120 total observations');
     expect(root.textContent).toContain('Totals include earlier');
     expect(root.querySelector('a')!.getAttribute('href')).toBe('/?node=a');

@@ -106,3 +106,40 @@ for (const path of ['/', '/netgraph/', '/terminal/']) {
     await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-opened', '1');
   });
 }
+
+for (const path of ['/', '/netgraph/']) {
+  test('Visual polish silent layer and route samples stay inside the panel ' + path, async ({page}, info) => {
+    await visualFixture(page);
+    await page.goto(path);
+    const root = page.locator('html');
+    await expect(root).toHaveAttribute('data-fixture-stream', 'ready');
+    if (path === '/') {
+      await page.locator('#layers-summary').click();
+      await expect(page.locator('#routes-button .layer-sample')).toBeVisible();
+      await page.screenshot({path:info.outputPath('layer-picker.png')});
+      await page.keyboard.press('Escape');
+    }
+    await openDisplay(page);
+    const panel = page.locator(path === '/' ? '#layers-panel' : '#display-panel');
+    const scene = panel.locator('[data-choice="streets"]');
+    await scene.evaluate(el => el.scrollIntoView({block:'center'}));
+    await scene.click();
+    await expect(scene).toHaveAttribute('aria-pressed','true');
+    if (path !== '/') await page.screenshot({path:info.outputPath('graph-picker.png')});
+    const presets = panel.locator('[data-samples="preset"]');
+    await expect(presets.getByRole('button')).toHaveCount(6);
+    await presets.evaluate(el => el.scrollIntoView({block:'center'}));
+    const crisp = presets.locator('[data-choice="crisp"]');
+    await crisp.focus();
+    await page.keyboard.press('ArrowRight');
+    const neon = presets.locator('[data-choice="neon"]');
+    await expect(neon).toBeFocused();
+    await expect(crisp).toHaveAttribute('aria-pressed','true');
+    await page.keyboard.press('Enter');
+    await expect(panel.locator('[data-display="preset"]')).toHaveValue('neon');
+    await expect(neon).toHaveAttribute('aria-pressed','true');
+    if (path === '/') await page.screenshot({path:info.outputPath('route-picker.png')});
+    expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+    await expect(root).toHaveAttribute('data-fixture-streams-opened','1');
+  });
+}

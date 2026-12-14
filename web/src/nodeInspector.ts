@@ -1,10 +1,11 @@
+import './inspectorDetail.css';
 import { ignoreNodeButton } from './followIgnore';
 import { isFrench, t } from './language';
 import { favouriteButton } from './favourites';
 import { trafficNow } from './clock';
 import { isRecentNeighborRoute } from './routeFocus';
 import type { NodeRole, NodeV2, RouteV2 } from './types';
-import type { PacketKind } from './trafficVisuals';
+import { normalizePacketKind, type PacketKind } from './trafficVisuals';
 
 export interface NeighborView {
   id: string;
@@ -105,6 +106,7 @@ export function observationTotal(count: number): string {
 }
 
 export function relativeTime(timestamp: number, now = trafficNow()): string {
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return t('age unknown');
   const seconds = Math.max(0, Math.floor((now - timestamp) / 1_000));
   if (seconds < 60) return t('now');
   if (isFrench()) {
@@ -119,6 +121,38 @@ export function relativeTime(timestamp: number, now = trafficNow()): string {
 
 export function roleLabel(role: NodeRole): string {
   return t(role.replace('_', ' '));
+}
+
+/** Keep the observation qualifier discoverable without occupying a full row of copy. */
+export function observationHelp(doc: Document, copy: string): HTMLDetailsElement {
+  const details = doc.createElement('details');
+  details.className = 'inspector-window-note';
+  const summary = doc.createElement('summary');
+  summary.textContent = t('About totals');
+  const note = doc.createElement('span');
+  note.textContent = t(copy);
+  details.append(summary, note);
+  details.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !details.open || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    details.open = false;
+    summary.focus();
+  });
+  return details;
+}
+
+export function lastObservation(doc: Document, timestamp: number, now = trafficNow()): HTMLElement {
+  const time = doc.createElement('time');
+  const date = new Date(timestamp);
+  if (timestamp > 0 && Number.isFinite(date.valueOf())) {
+    time.dateTime = date.toISOString();
+    time.title = date.toLocaleString(isFrench() ? 'fr-CA' : undefined);
+    time.textContent = relativeTime(timestamp, now);
+  } else {
+    time.textContent = t('age unknown');
+  }
+  return time;
 }
 
 export function createNodeInspectorContent(
@@ -140,11 +174,14 @@ export function createNodeInspectorContent(
   const root = ownerDocument.createElement('section');
   root.className = 'node-inspector';
   root.dataset.nodeId = model.node.id;
+  root.dataset.role = model.node.role;
 
   const header = ownerDocument.createElement('header');
   const titleWrap = ownerDocument.createElement('div');
   const title = ownerDocument.createElement('strong');
   title.textContent = model.node.label;
+  title.title = model.node.label;
+  title.dir = 'auto';
   const summary = ownerDocument.createElement('span');
   summary.textContent = `${roleLabel(model.node.role)}${model.node.observer ? ' · ' + t('observer') : ''}`;
   titleWrap.append(title, summary);
@@ -173,7 +210,7 @@ export function createNodeInspectorContent(
   root.append(header);
 
   const facts = ownerDocument.createElement('dl');
-  appendFact(ownerDocument, facts, 'Last seen', relativeTime(model.node.lastSeen, now));
+  appendFact(ownerDocument, facts, 'Last seen', lastObservation(ownerDocument, model.node.lastSeen, now));
   appendFact(ownerDocument, facts, 'Coordinates', `${model.node.lat.toFixed(4)}, ${model.node.lng.toFixed(4)}`);
   appendFact(ownerDocument, facts, 'Neighbours', String(model.neighbors.length));
   root.append(facts);
@@ -183,10 +220,8 @@ export function createNodeInspectorContent(
     : `${t('Neighbours')} · ${options.windowLabel ? t('heard within') + ' ' + options.windowLabel : t('newest first')}`;
   root.append(heading);
   if (model.neighbors.length === 0) return root;
-  const totalsNote = ownerDocument.createElement('small');
-  totalsNote.className = 'inspector-window-note';
-  totalsNote.textContent = t('Totals include earlier observations; the window selects which links appear.');
-  heading.append(totalsNote);
+  const help = observationHelp(ownerDocument, 'Totals include earlier observations; the window selects which links appear.');
+  root.append(help);
 
   const list = ownerDocument.createElement('div');
   list.className = 'neighbor-list';
@@ -197,18 +232,30 @@ export function createNodeInspectorContent(
     button.dataset.nodeId = neighbor.id;
     const label = ownerDocument.createElement('strong');
     label.textContent = neighbor.label;
+    label.dir = 'auto';
     const role = ownerDocument.createElement('span');
     role.textContent = roleLabel(neighbor.role);
     const traffic = ownerDocument.createElement('span');
     const packets = observationTotal(neighbor.packetCount);
-    traffic.textContent = `${neighbor.lastKind} · ${packets} · ${relativeTime(neighbor.lastHeard, now)}`;
+    const kind = normalizePacketKind(neighbor.lastKind);
+    traffic.dataset.kind = kind;
+    traffic.textContent = `${kind} · ${packets} · ${relativeTime(neighbor.lastHeard, now)}`;
     button.append(label, role, traffic);
     button.addEventListener('click', () => options.onSelectNeighbor(neighbor.id));
     const inspectLink = options.onInspectConnection ?? options.onProfile;
     if (inspectLink) {
       const row = ownerDocument.createElement('div'); row.className = 'neighbor-item';
       const inspect = ownerDocument.createElement('button'); inspect.type = 'button'; inspect.className = 'inspect-connection';
-      inspect.textContent = options.onProfile ? '⛰' : '↔';
+      inspect.dataset.connectionTo = neighbor.id;
+      const icon = ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      icon.setAttribute('aria-hidden', 'true');
+      icon.setAttribute('viewBox', '0 0 24 24');
+      const path = ownerDocument.createElementNS(icon.namespaceURI, 'path');
+      path.setAttribute('d', options.onProfile
+        ? 'M3 4v16h18M3 16l4-6 4 4 5-10 5 12M16 9v1m0 3v1m0 3v1'
+        : 'M6 12h12M6 9l-3 3 3 3M18 9l3 3-3 3M9 5h6M9 19h6');
+      icon.append(path);
+      inspect.append(icon);
       inspect.setAttribute('aria-label', t(options.onProfile ? 'Terrain profile to' : 'Inspect connection to') + ' ' + neighbor.label);
       inspect.title = t(options.onProfile ? 'Terrain profile' : 'Connection details');
       inspect.addEventListener('click', () => inspectLink(neighbor.id));
@@ -219,12 +266,12 @@ export function createNodeInspectorContent(
   return root;
 }
 
-function appendFact(ownerDocument: Document, list: HTMLDListElement, label: string, value: string): void {
+function appendFact(ownerDocument: Document, list: HTMLDListElement, label: string, value: string | HTMLElement): void {
   const item = ownerDocument.createElement('div');
   const term = ownerDocument.createElement('dt');
   term.textContent = t(label);
   const description = ownerDocument.createElement('dd');
-  description.textContent = value;
+  description.append(value);
   item.append(term, description);
   list.append(item);
 }
