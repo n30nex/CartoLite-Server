@@ -219,6 +219,9 @@ test.describe('UI audit', () => {
       await expect(credits).toBeHidden();
       await toggle.click();
       await expect(credits).toBeVisible();
+      await expect(page.locator('#map')).toHaveAttribute('data-render-state', 'idle', { timeout: 15_000 });
+      await expect(credits).toBeVisible();
+      await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     }
     await page.locator('#follow-button').click(); await visualPacket(page, 1);
     const card = page.locator('#follow-card'); await expect(card).toContainText('Visual Alpha');

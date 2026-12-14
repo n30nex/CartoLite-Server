@@ -330,16 +330,27 @@ export class LiveMap {
     this.#updateRouteRepresentation();
     this.map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
     const credits = this.container.querySelector<HTMLElement>('.maplibregl-ctrl-attrib')!;
-    // The feed can be interactive well before the basemap finishes loading.
-    // Collapse the default credits immediately, then respect an explicit opening.
+    // The first style load can reset MapLibre's compact disclosure after a
+    // visitor has already toggled it. Keep its native details state, class
+    // and accessible label in sync, including a close from the mobile dock.
     const creditButton = credits.querySelector<HTMLElement>('summary');
-    let userOpened = false;
-    const compactCredits = () => {
-      if (!userOpened && matchMedia('(max-width: 900px), (pointer: coarse)').matches && credits.hasAttribute('open')) creditButton?.click();
+    let requested: boolean | undefined;
+    const setCredits = (open: boolean): void => {
+      credits.toggleAttribute('open', open);
+      credits.classList.toggle('maplibregl-compact-show', open);
+      creditButton?.setAttribute('aria-expanded', String(open));
     };
-    compactCredits();
-    creditButton?.addEventListener('click', event => { if (event.isTrusted) userOpened = true; });
-    this.map.once('load', compactCredits);
+    if (lowPower || this.container.clientWidth <= 900) setCredits(false);
+    creditButton?.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      requested = !credits.hasAttribute('open');
+      setCredits(requested);
+    }, true);
+    this.map.once('load', () => {
+      if (requested !== undefined) setCredits(requested);
+      else if (lowPower || this.container.clientWidth <= 900) setCredits(false);
+    });
     const creditSize = new ResizeObserver(() => document.documentElement.style.setProperty('--map-credits-height', `${credits.offsetHeight}px`));
     creditSize.observe(credits);
     this.map.once('remove', () => creditSize.disconnect());
@@ -572,7 +583,18 @@ export class LiveMap {
       // Street symbols belong to the station layer. Install them after the
       // first draw, even if the terrain or a busy source is still settling.
       if (this.map.getZoom() >= 10 && !document.documentElement.hasAttribute('data-terminal')) {
-        this.map.once('render', () => window.requestAnimationFrame(() => this.#installRoleDetail()));
+        // Avoid invalidating pending worker tiles. Also allow a rendered
+        // station to unlock the icons if fresh updates keep arriving.
+        let attempts = 0;
+        const install = (): void => {
+          if (!this.#layersReady || this.#destroyed || this.map.getZoom() < 10
+              || this.map.getLayer(STATION_ICONS)) return;
+          if (this.map.isSourceLoaded(NODE_SOURCE_ID) || ++attempts >= 4
+              || this.map.queryRenderedFeatures({ layers: [NODE_LAYER_ID] }).length) {
+            window.requestAnimationFrame(() => this.#installRoleDetail());
+          } else this.map.once('render', install);
+        };
+        this.map.once('render', install);
       }
     }
     this.markRendering();
@@ -831,7 +853,15 @@ export class LiveMap {
 
   restore(center: [number, number], zoom: number, nodes: readonly NodeV2[]): boolean {
     this.#lastFollowMoveAt = 0;
-    this.map.jumpTo({ center, zoom, ...this.#cameraOrientation() });
+    // The constructor already applies a saved viewport. Avoid firing a
+    // second move/zoom cycle while the first tiles and credits are arriving.
+    const position = this.map.getCenter();
+    const orientation = this.#cameraOrientation();
+    if (Math.abs(position.lng - center[0]) > 1e-7 || Math.abs(position.lat - center[1]) > 1e-7
+        || Math.abs(this.map.getZoom() - zoom) > 1e-6 || this.map.getPitch() !== orientation.pitch
+        || this.map.getBearing() !== orientation.bearing) {
+      this.map.jumpTo({ center, zoom, ...orientation });
+    }
     if (this.hasCurrentActivity(nodes)) return true;
     this.home(nodes);
     return false;
