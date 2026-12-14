@@ -22,7 +22,7 @@ export function mountFollowIgnore(
     <input type="search" autocomplete="off" maxlength="80">
     <div class="ignore-list"></div><footer><output></output><button type="button"></button></footer>`;
   document.body.append(dialog);
-  const close = dialog.querySelector('header button')!;
+  const close = dialog.querySelector<HTMLButtonElement>('header button')!;
   const clear = dialog.querySelector<HTMLButtonElement>('footer button')!;
   const input = dialog.querySelector('input')!;
   const note = document.createElement('p');
