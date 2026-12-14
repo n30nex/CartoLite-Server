@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.20.0 · Art and motion
+
+- The live counter tracks packets received during this visit. Particle arcs respond to new arrivals and settle when traffic stops. Replayed events stay out of the count.
+- On Map and Netgraph, fine glints show which way a packet is travelling. A ripple marks each confirmed relay and a distinct ring marks arrival. Rings follow the local plane as you tilt the view in 3D.
+- Station marks, cluster counts and legend symbols are easier to distinguish. In Netgraph, a split ring marks the selected station and leaves its observer ring visible.
+- An orbital view of Earth appears in **Switch view** and **About**. Open **Display** to adjust the effects or reduce motion.
+- Map and Netgraph remain the defaults. Set `EXTRA_PAGES=terminal` to offer Terminal. Upgrade with `ghcr.io/n30nex/cartolite-server:0.20.0` or its release digest.
+
+The public traffic API, route interpretation and checkpoint format stay unchanged. See the [roadmap](docs/roadmap.md) and [deployment](docs/deployment.md).
+
 ## 0.19.0 · Visual layer picker
 
 - Open **Layers** to compare map styles and see how terrain, buildings and labels look. Choose an interface colour and packet effects from the swatches.

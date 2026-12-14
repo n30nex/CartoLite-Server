@@ -47,6 +47,7 @@ import {
 } from './preferences';
 import { activityLabel, LiveStore } from './state';
 import { wireNodeSearch } from './nodeSearch';
+import { mountSignal } from './liveSignal';
 import { normalizePacketKind, PACKET_KIND_COLORS, ROUTE_LEGEND_ITEMS } from './trafficVisuals';
 import type { PacketView } from './types';
 
@@ -54,8 +55,7 @@ const appElement = required<HTMLElement>('app');
 const statusElement = required<HTMLElement>('status');
 const statusText = required<HTMLElement>('status-text');
 const statusCounts = required<HTMLElement>('status-counts');
-const trafficMeter = required<HTMLElement>('traffic-meter');
-const topbar = required<HTMLElement>('topbar');
+const signalBadge = mountSignal(appElement, required<HTMLElement>('packet-canvas'));
 const mapElement = required<HTMLElement>('map');
 const fatal = required<HTMLElement>('fatal');
 const followButton = required<HTMLButtonElement>('follow-button');
@@ -117,12 +117,9 @@ terminalNote.textContent = 'Terminal uses its own phosphor palette and character
 basemapStyle.closest('label')!.after(terminalNote);
 let legendExpanded = uiPreferences.legendExpanded;
 let focusedNode: LiveMapFocus | null = null;
-let lastTrafficPulseAt = -Infinity;
 let soundPulseTimer: number | undefined;
 let scheduledNoteCount = 0;
 let activeViewClass: ViewClass = viewClass();
-let trafficWakeTimer: number | undefined;
-let recentTraffic: number[] = [];
 
 function setLayersOpen(open: boolean): void {
   layersDisclosure.toggleAttribute('open', open);
@@ -266,6 +263,7 @@ async function start(): Promise<void> {
       liveAnimator.setPaused(document.hidden || !uiPreferences.livePackets);
       routeSonifier.setPaused(document.hidden || !uiPreferences.livePackets);
       packetCanvas.hidden = !uiPreferences.livePackets;
+      signalBadge.setMotionEnabled(uiPreferences.livePackets);
       packetCanvas.dataset.enabled = String(uiPreferences.livePackets);
     };
     const extraLayers = [
@@ -431,7 +429,7 @@ async function start(): Promise<void> {
     window.addEventListener('pagehide', (event) => {
       if (event.persisted) return;
       startup.abort();
-      if (trafficWakeTimer !== undefined) window.clearTimeout(trafficWakeTimer);
+      signalBadge.destroy();
       if (followTimer !== undefined) window.clearInterval(followTimer);
       feed?.stop();
       store?.destroy();
@@ -705,7 +703,7 @@ async function start(): Promise<void> {
         liveAnimator.add(packet, { longHaul: potentialLongHaulPacket(packet) });
         const scheduled = uiPreferences.livePackets ? routeSonifier.play(packet) : 0;
         if (scheduled > 0) pulseSoundChrome(scheduled);
-        pulseTrafficChrome(packet.payloadType);
+        signalBadge.receive(packet.payloadType);
         queueLiveFollow(packet);
       },
       onStatus(event) {
@@ -790,31 +788,6 @@ function updateFocusChrome(focus: LiveMapFocus | null): void {
   const neighbors = isFrench() ? `${focus.neighborCount} voisin${focus.neighborCount === 1 ? '' : 's'}` : `${focus.neighborCount} ${focus.neighborCount === 1 ? 'neighbor' : 'neighbors'}`;
   focusText.textContent = `${focus.label} · ${neighbors}`;
   legend.setAttribute('aria-label', `${t('Selected node')}: ${focus.label}, ${neighbors}`);
-}
-
-function pulseTrafficChrome(payloadType: string | undefined): void {
-  const now = performance.now();
-  recentTraffic = recentTraffic.filter((timestamp) => now - timestamp < 3_000);
-  recentTraffic.push(now);
-  const level = recentTraffic.length >= 16 ? 5
-    : recentTraffic.length >= 10 ? 4
-      : recentTraffic.length >= 6 ? 3
-        : recentTraffic.length >= 3 ? 2 : 1;
-  trafficMeter.dataset.level = String(level);
-  appElement.dataset.trafficKind = normalizePacketKind(payloadType).toLowerCase();
-  if (trafficWakeTimer !== undefined) window.clearTimeout(trafficWakeTimer);
-  trafficWakeTimer = window.setTimeout(() => {
-    trafficWakeTimer = undefined;
-    recentTraffic = [];
-    trafficMeter.dataset.level = '0';
-    appElement.classList.remove('traffic-awake');
-  }, 2_400);
-  appElement.classList.add('traffic-awake');
-  if (now - lastTrafficPulseAt >= 620) {
-    lastTrafficPulseAt = now;
-    topbar.classList.add('traffic-pulse');
-    window.setTimeout(() => topbar.classList.remove('traffic-pulse'), 720);
-  }
 }
 
 function pulseSoundChrome(notes: number): void {
@@ -947,6 +920,7 @@ function renderRouteLegend(container: HTMLElement): void {
 
     const swatch = document.createElement('i');
     swatch.className = 'route-legend-swatch';
+    swatch.dataset.packet = item.kind;
     swatch.setAttribute('aria-hidden', 'true');
     swatch.style.setProperty('--route-color', `var(--kind-${item.kind.toLowerCase()}, ${PACKET_KIND_COLORS[item.kind]})`);
 

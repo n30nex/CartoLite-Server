@@ -99,3 +99,20 @@ it('avoids synchronous state queries on a dedicated canvas only', () => {
   batch.draw();
   expect(read).toHaveBeenCalled();
 });
+
+it('batches a directional glint along the projected segment without an extra draw call', () => {
+  const capture = graphics(), batch = new GPUEffects();
+  batch.initialize(capture.gl);
+  batch.begin(100, 100);
+  expect(batch.glint(12, 15, 0, -1, 3, 2, '#4080c0', .8)).toBe(true);
+  expect(batch.glint(NaN, 15, 0, -1, 3, 2, '#4080c0', .8)).toBe(false);
+  batch.draw();
+  const data = capture.pixels();
+  expect(capture.count()).toBe(6);
+  expect(Array.from(data.slice(0, 2))).toEqual([14, 18]);
+  expect(Array.from(data.slice(9, 11))).toEqual([14, 12]);
+  expect(data[7]).toBeCloseTo(.144);
+  expect(data[16]).toBeCloseTo(.8);
+  expect(data[8]).toBe(3);
+  batch.dispose();
+});

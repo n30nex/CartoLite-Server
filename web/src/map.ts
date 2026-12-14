@@ -1402,7 +1402,7 @@ export class LiveMap {
       filter: NODE_BASE_FILTER,
       layout: {
         'icon-image': ['concat', 'station-', ['get', 'role']],
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .51, 13, .69, 17, .84],
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 10, .53, 13, .71, 17, .85],
         'icon-allow-overlap': true, 'icon-ignore-placement': true,
         'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport',
         'symbol-sort-key': ['-', 100, ['get', 'labelPriority']],
@@ -1644,9 +1644,9 @@ export class LiveMap {
       filter: ['has', 'point_count'],
       paint: {
         'circle-color': '#728fff',
-        'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 15, 20, 19, 100, 24, 500, 30],
+        'circle-radius': clusterRadius(5),
         'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3, 0.1, 5.5, 0.18, DETAIL_ZOOM, 0.04],
-        'circle-blur': 0.64
+        'circle-blur': 0.42
       }
     });
     this.map.addLayer({
@@ -1659,7 +1659,7 @@ export class LiveMap {
         'circle-color': ['step', ['get', 'point_count'], '#292f58', 12, '#363e77', 50, '#464b94', 200, '#564a9c'],
         'circle-stroke-color': '#92aaff',
         'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3, 1.25, DETAIL_ZOOM, 1.65],
-        'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 10, 20, 13, 100, 16, 500, 20],
+        'circle-radius': clusterRadius(0),
         'circle-opacity': ['interpolate', ['linear'], ['zoom'], 3, 0.84, 6.2, 0.98, DETAIL_ZOOM, 0.5]
       }
     });
@@ -1671,7 +1671,7 @@ export class LiveMap {
       filter: clusterIDFilter(null),
       paint: {
         'circle-color': 'rgba(0,0,0,0)',
-        'circle-radius': ['interpolate', ['linear'], ['get', 'point_count'], 2, 12, 20, 15, 100, 19, 500, 23],
+        'circle-radius': clusterRadius(3),
         'circle-stroke-color': '#dffffb',
         'circle-stroke-width': 2,
         'circle-stroke-opacity': 0.9,
@@ -1685,15 +1685,16 @@ export class LiveMap {
       maxzoom: DETAIL_ZOOM,
       filter: ['has', 'point_count'],
       layout: {
-        'text-field': ['get', 'point_count_abbreviated'],
+        'text-field': ['to-string', ['get', 'point_count']],
         'text-font': basemapFontStack(),
-        'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, DETAIL_ZOOM, 12.5],
+        'text-size': ['interpolate', ['linear'], ['zoom'], 3, 12, DETAIL_ZOOM, 13],
+        'text-pitch-alignment': 'viewport', 'text-rotation-alignment': 'viewport',
         'text-allow-overlap': true, 'text-ignore-placement': true
       },
       paint: {
         'text-color': '#e5fffc',
         'text-halo-color': '#061216',
-        'text-halo-width': 1
+        'text-halo-width': 1.6
       }
     });
     this.map.addLayer({
@@ -2566,6 +2567,13 @@ export function routeTrunkFilter(representation: string): ActiveLayerFilter {
     routeRepresentationFilter(representation),
     ['==', ['get', 'local'], false]
   ] as ActiveLayerFilter;
+}
+
+// Make space for each extra digit, including the full five-digit count.
+// Keep the highlight and the glow concentric with the true cluster hit area.
+export function clusterRadius(padding: number): ExpressionSpecification {
+  return ['step', ['get', 'point_count'], 10 + padding, 10, 13 + padding,
+    100, 16 + padding, 1000, 20 + padding, 10000, 24 + padding];
 }
 
 export function clusterIDFilter(clusterID: number | null): ActiveLayerFilter {

@@ -5,17 +5,17 @@ const views = {
   Map: {
     path: '/',
     hint: 'Live traffic on the map',
-    icon: 'M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2V5Zm6-2v16m6-14v16',
+    icon: 'M2 5l7-3 6 3 7-3v17l-7 3-6-3-7 3ZM9 2v6m0 7v4m6-14v3m0 7v7M5 14l4-4 6 3 4-5',
   },
   Netgraph: {
     path: '/netgraph/',
     hint: 'Connections by region',
-    icon: 'M5 5h4v4H5zm10 10h4v4h-4zM15 3h4v4h-4zM3 15h4v4H3zm6-8 6-2M7 9l-2 6m4-6 6 6m-8 2h8',
+    icon: 'M12 2l3 3-3 3-3-3ZM5 14a3 3 0 1 0 .01 6A3 3 0 0 0 5 14ZM16 14h6v6h-6ZM10.5 7l-4 7M13.5 7l4 7M8 17h8',
   },
   Terminal: {
     path: '/terminal/',
     hint: 'Text-mode map',
-    icon: 'M3 4h18v16H3z M7 9l3 3-3 3m6 0h4',
+    icon: 'M4 4h16l2 2v12l-2 2H4l-2-2V6ZM6 9l3.5 3L6 15m7 0h5',
   },
 };
 export type CartoView = keyof typeof views;

@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
 
-[What changed in 0.19.0](docs/releases/0.19.0.md) · Preview map layers, route styles, Netgraph layouts and Terminal palettes. Select a station to inspect its latest connections.
+[What changed in 0.20.0](docs/releases/0.20.0.md) · Follow live packets from one station to the next with directional trails, relay ripples and a counter for this visit.
 
 # CartoLite Server
 
@@ -10,7 +10,7 @@
 
 Turn a MeshCore MQTT feed into a geographic map, an interactive topology diagram and an optional ASCII map. One small service, no database, and no map key required. Published images run on **Intel/AMD and ARM64**, including 64-bit Raspberry Pi hosts.
 
-![CartoLite map with scope controls](https://github.com/n30nex/CartoLite-Server/releases/download/v0.19.0/scope-focus-1280.png)
+![CartoLite map with scope controls](https://github.com/n30nex/CartoLite-Server/releases/download/v0.20.0/scope-focus-1280.png)
 
 *Screenshots use synthetic traffic. [More screenshots and verification](https://github.com/n30nex/CartoLite-Server/releases/latest).*
 
@@ -70,8 +70,17 @@ Open the current view button to switch destinations. Select a station first to c
 To add Terminal, set "EXTRA_PAGES=terminal" in .env and recreate the service with the matching Compose file. Leave the value empty for Map and Netgraph only. Existing lists with retired page names still start. See the [upgrade guide](docs/deployment.md#choose-the-pages-on-your-server).
 
 <p>
-  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.19.0/find-map.png" width="49%" alt="Searching for a station on the map">
-  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.19.0/netgraph-inspected-traffic.png" width="49%" alt="Inspecting a station in Netgraph">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.20.0/find-map.png" width="49%" alt="Searching for a station on the map">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.20.0/netgraph-inspected-traffic.png" width="49%" alt="Inspecting a station in Netgraph">
+</p>
+
+## Read live activity
+
+The counter at the top left tracks packets received during this visit. The arcs light up on new traffic. On Map and Netgraph, a glint follows the packet, a ripple marks each relay and a ring marks arrival. Retained links stay still. Choose **Calm** or **Minimal** under **Display** for fewer effects.
+
+<p>
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.20.0/live-signal.png" width="49%" alt="Live packet counter and signal arcs">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.20.0/signal-views.png" width="49%" alt="View picker with orbital artwork">
 </p>
 
 ## Preview your settings
@@ -79,12 +88,12 @@ To add Terminal, set "EXTRA_PAGES=terminal" in .env and recreate the service wit
 Compare the map styles and layers, then fine-tune lines, glow and trails in the route sample. The previews are silent. In Netgraph the top-down view follows your region spacing and placement. In Terminal the sample combines your colours, fonts and characters.
 
 <p>
-  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.19.0/layer-picker.png" width="49%" alt="Map layer illustrations and style swatches">
-  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.19.0/route-picker.png" width="49%" alt="Route presets and line preview">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.20.0/layer-picker.png" width="49%" alt="Map layer illustrations and style swatches">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.20.0/route-picker.png" width="49%" alt="Route presets and line preview">
 </p>
 <p>
-  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.19.0/graph-picker.png" width="49%" alt="Top-down preview of Netgraph regions and links">
-  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.19.0/terminal-swatches.png" width="49%" alt="Terminal palette swatches and sample scene">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.20.0/graph-picker.png" width="49%" alt="Top-down preview of Netgraph regions and links">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.20.0/terminal-swatches.png" width="49%" alt="Terminal palette swatches and sample scene">
 </p>
 
 ## Built for everyday use

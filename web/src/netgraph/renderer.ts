@@ -6,12 +6,13 @@ import { followViewport } from '../cinematicChrome';
 import { surfaceArc, surfaceTrail, traceSurfacePath, type SurfacePoint } from '../terrainProjection';
 import { GraphProjection, GRAPH_TILT, MAX_GRAPH_TILT, fitGraphCamera, graphArcPoint, graphPathPoint, distanceToGraphPath, projectGraphPath, type GraphCamera, type GraphPoint } from './camera';
 import { canvasEffects } from '../gpuEffects';
-import { canvasColorWithAlpha as colorWithAlpha, DISPLAY_EVENT, displayColor, displayPreferences, lightScene, lineDash, residueLifetime, prefersReducedMotion, effectStrength } from '../displayPreferences';
+import { drawGroundRipple, drawPacketCore, drawTrailGlints } from '../liveGlints';
+import { graphAccentQuality, graphPacketScale, graphPulses, type GraphPulse } from './graphMotion';
+import { canvasColorWithAlpha as colorWithAlpha, DISPLAY_EVENT, scenePalette, displayColor, displayPreferences, lightScene, lineDash, residueLifetime, prefersReducedMotion, effectStrength } from '../displayPreferences';
 import type { ViewportProjector } from '../audio';
 import {
   DESTINATION_BLOOM_MS,
-  RELAY_SPARK_MS,
-  SOURCE_IGNITION_MS,
+  type VisualQuality,
   capNewest,
   drawPacketSignature,
   nodeWakeRadius,
@@ -73,6 +74,7 @@ interface ActiveRoute {
   started: number;
   duration: number;
   weights: number[];
+  pulses: GraphPulse[];
   completedSegments: number;
   crossRegion: boolean;
   longHaul: boolean;
@@ -132,7 +134,7 @@ export class NetgraphRenderer implements ViewportProjector {
   #lastMotionAt = 0;
   readonly #glowSprites = new Map<string, HTMLCanvasElement>();
   readonly #regionLabelSprites = new Map<string, { canvas: HTMLCanvasElement; width: number }>();
-  readonly #screenPoints = new Map<string, ScreenPoint>();
+  readonly #screenPoints = new Map<string, SurfacePoint>();
   readonly #screenPaths = new Map<string, readonly SurfacePoint[]>();
   #projection = new GraphProjection({ x: 0, y: 0, zoom: 1, yaw: 0, tilt: 0, distance: 1000 }, 1, 1);
   readonly #textWidths = new Map<string, number>();
@@ -208,7 +210,6 @@ export class NetgraphRenderer implements ViewportProjector {
     const graphContext = graphCanvas.getContext('2d');
     const packetContext = packetCanvas.getContext('2d');
     if (!graphContext || !packetContext) throw new Error('Canvas2D is unavailable');
-    this.#gpu = canvasEffects(stage, packetCanvas);
     this.#graphContext = graphContext;
     this.#packetContext = packetContext;
     this.#residueCanvas = document.createElement('canvas');
@@ -216,6 +217,8 @@ export class NetgraphRenderer implements ViewportProjector {
     this.#residueCanvas.setAttribute('aria-hidden', 'true');
     this.#residueContext = this.#residueCanvas.getContext('2d')!;
     this.#stage.insertBefore(this.#residueCanvas, packetCanvas);
+    // Both moving layers must sit above the retained residue at the same z-index.
+    this.#gpu = canvasEffects(stage, packetCanvas);
     this.#nodesCanvas = document.createElement('canvas');
     this.#nodesContext = this.#nodesCanvas.getContext('2d')!;
     this.#reducedMotionQuery = matchMedia('(prefers-reduced-motion: reduce)');
@@ -625,21 +628,18 @@ export class NetgraphRenderer implements ViewportProjector {
         this.#observerWakes.push({ endpoint: packet.observer, color, signature, started: now });
       }
     } else if (packet.segments.length > 0) {
-      const active: ActiveRoute = {
-        packet,
-        color,
-        signature,
-        started: now,
-        duration: routeDuration(packet.segments),
-        weights: segmentTravelWeights(packet.segments),
-        completedSegments: 0,
-        crossRegion: regionTraffic?.crossRegion ?? false,
-        longHaul: regionTraffic?.longHaul ?? false,
-      };
       if (prefersReducedMotion()) {
         for (const segment of packet.segments) this.#addResidue(segment.routeId, segment.from.id, segment.to.id, color, signature, now);
       } else {
-        this.#activeRoutes.push(active);
+        const duration = routeDuration(packet.segments);
+        const weights = segmentTravelWeights(packet.segments);
+        this.#activeRoutes.push({
+          packet, color, signature, started: now, duration, weights,
+          pulses: graphPulses(packet.segments, weights, duration),
+          completedSegments: 0,
+          crossRegion: regionTraffic?.crossRegion ?? false,
+          longHaul: regionTraffic?.longHaul ?? false,
+        });
       }
       this.#stage.dataset.lastPacketKind = normalizePacketKind(packet.payloadType);
       this.#stage.dataset.lastPacketHops = String(packet.segments.length);
@@ -697,6 +697,9 @@ export class NetgraphRenderer implements ViewportProjector {
       this.#residueDirty = true;
       this.#regionActivityCues = [];
       this.#stage.dataset.activeRegionLabels = '0';
+      this.#stage.dataset.activeRegionRoles = '';
+      this.#stage.dataset.activePackets = '0';
+      this.#stage.dataset.residueCount = '0';
       this.#clearResidueCleanup();
       if (this.#motionFrame) cancelAnimationFrame(this.#motionFrame);
       this.#motionFrame = 0;
@@ -1038,7 +1041,7 @@ export class NetgraphRenderer implements ViewportProjector {
       // overwhelm both the picture and the rasterizer. Keep every node, with
       // smaller marks until detail zoom (touch hit targets stay unchanged).
       const detail = Math.min(1, Math.sqrt(this.#scale / 0.7));
-      const perspective = this.#tilt > 0 ? Math.sqrt(clamp((point as SurfacePoint).scale ?? 1, 0.5, 1.8)) : 1;
+      const perspective = this.#tilt > 0 ? Math.sqrt(clamp(point.scale ?? 1, 0.5, 1.8)) : 1;
       const radius = clamp(((2.5 + Math.log2(1 + position.degree) * 0.7) * detail + Math.sqrt(this.#scale) * 0.55) * perspective, node.id === this.#selectedNodeID ? 3.5 : 0.9, 8);
       nodeRecords.push({ node, point, radius, degree: position.degree });
     }
@@ -1065,7 +1068,11 @@ export class NetgraphRenderer implements ViewportProjector {
       group.records.push(record);
       groups.set(key, group);
     }
-    for (const { records, selected, neighbor, muted } of [...groups.values()].sort((a, b) => Number(a.selected || a.neighbor) - Number(b.selected || b.neighbor))) {
+    const palette = scenePalette();
+    const detailed = this.#qualityMode() !== 'low' && this.#scale >= .24;
+    context.lineJoin = 'round';
+    for (const { records, selected, neighbor, muted } of [...groups.values()].sort((a, b) =>
+      Number(a.selected) - Number(b.selected) || Number(a.neighbor) - Number(b.neighbor))) {
       const color = ROLE_COLORS[records[0]!.node.role];
       // Small batches avoid both per-node draw overhead and giant overlapping
       // paths that are expensive to tessellate when fully zoomed out.
@@ -1083,16 +1090,21 @@ export class NetgraphRenderer implements ViewportProjector {
         }
         context.beginPath();
         for (const { node, point, radius } of batch) this.#nodeShape(context, node.role, point, radius);
-        context.fillStyle = colorWithAlpha(color, muted ? 0.24 : selected ? 1 : neighbor ? 0.9 : 0.68);
+        // A thin contrasting edge separates shapes where links converge.
+        // Leave the smallest overview marks solid so they never shrink to pinholes.
+        if (!muted && (detailed || neighbor || selected)) {
+          context.strokeStyle = palette.outline;
+          context.lineWidth = selected ? 3 : neighbor ? 2.5 : 1.8;
+          context.stroke();
+        }
+        context.fillStyle = colorWithAlpha(color, muted ? .25 : selected || neighbor ? 1 : .88);
         context.fill();
-        context.strokeStyle = colorWithAlpha('#eaffff', muted ? 0.08 : selected ? 0.92 : 0.36);
-        context.lineWidth = selected ? 1.8 : 0.8;
-        context.stroke();
-        if (this.#tilt > 0 && this.#qualityMode() !== 'low') {
+        if (this.#tilt > 0 && detailed && !muted) {
           context.beginPath();
           for (const { point, radius } of batch) {
-            context.moveTo(point.x - radius * 0.1, point.y - radius * 0.35);
-            context.arc(point.x - radius * 0.35, point.y - radius * 0.35, radius * 0.25, 0, Math.PI * 2);
+            if (radius < 3) continue;
+            context.moveTo(point.x + radius * .06, point.y - radius * .29);
+            context.arc(point.x - radius * .17, point.y - radius * .29, radius * .23, 0, Math.PI * 2);
           }
           context.fillStyle = lightScene() ? 'rgba(255,255,255,0.6)' : 'rgba(229,255,250,0.55)'; context.fill();
         }
@@ -1102,9 +1114,25 @@ export class NetgraphRenderer implements ViewportProjector {
           context.moveTo(point.x + radius + 3.3, point.y);
           context.arc(point.x, point.y, radius + 3.3, 0, Math.PI * 2);
         }
-        context.strokeStyle = colorWithAlpha(color, muted ? 0.12 : 0.55);
-        context.lineWidth = 0.8;
+        context.strokeStyle = colorWithAlpha(color, muted ? .16 : .78);
+        context.lineWidth = detailed ? 1.2 : .8;
         context.stroke();
+        if (selected) {
+          // Split reticle remains distinct from an observer's full ring.
+          const { point, radius } = batch[0]!;
+          context.beginPath();
+          for (let i = 0; i < 4; i++) {
+            const angle = i * Math.PI / 2;
+            context.moveTo(point.x + (radius + 7) * Math.cos(angle - .38), point.y + (radius + 7) * Math.sin(angle - .38));
+            context.arc(point.x, point.y, radius + 7, angle - .38, angle + .38);
+          }
+          context.strokeStyle = palette.outline;
+          context.lineWidth = 4;
+          context.stroke();
+          context.strokeStyle = palette.core;
+          context.lineWidth = 1.7;
+          context.stroke();
+        }
       }
     }
 
@@ -1124,7 +1152,7 @@ export class NetgraphRenderer implements ViewportProjector {
     for (const { node, point, radius } of labelCandidates) {
       const label = truncateLabel(node.label, 28);
       const width = context.measureText(label).width;
-      const x = point.x + radius + 6;
+      const x = point.x + radius + (node.id === this.#selectedNodeID ? 14 : node.observer ? 9 : 6);
       const y = point.y;
       const box = {x:x-3,y:y-9,width:width+6,height:18};
       if (node.id !== this.#selectedNodeID && labelBoxes.some(other => rectanglesOverlap(box,other,3))) continue;
@@ -1148,14 +1176,10 @@ export class NetgraphRenderer implements ViewportProjector {
     } else if (role === 'sensor') {
       context.rect(point.x - radius, point.y - radius, radius * 2, radius * 2);
     } else if (role === 'companion') {
-      const angle = -Math.PI / 2;
-      for (let index = 0; index < 3; index += 1) {
-        const current = angle + index * Math.PI * 2 / 3;
-        const x = point.x + Math.cos(current) * radius * 1.2;
-        const y = point.y + Math.sin(current) * radius * 1.2;
-        if (index === 0) context.moveTo(x, y);
-        else context.lineTo(x, y);
-      }
+      // A companion's upright triangle now has comparable area to a repeater.
+      context.moveTo(point.x, point.y - radius * 1.4);
+      context.lineTo(point.x + radius * 1.25, point.y + radius * .9);
+      context.lineTo(point.x - radius * 1.25, point.y + radius * .9);
       context.closePath();
     } else {
       context.moveTo(point.x + radius, point.y);
@@ -1189,7 +1213,8 @@ export class NetgraphRenderer implements ViewportProjector {
     this.#regionActivityCues = this.#regionActivityCues.filter((cue) => now < cue.startedAt + cue.duration);
     this.#drawResidue(context, now);
     this.#stage.dataset.focusedPacketEmphasis = '1';
-    for (const route of this.#activeRoutes) this.#drawActiveRoute(context, route, now);
+    const accents = graphAccentQuality(this.#qualityMode(), this.#lowPowerQuery.matches, this.#activeRoutes.length);
+    for (const route of this.#activeRoutes) this.#drawActiveRoute(context, route, now, accents);
     for (const wake of this.#observerWakes) this.#drawObserverWake(context, wake, now);
     this.#gpu.flush(this.#width, this.#height, ratio);
     const regionFrames = activeRegionFrames(this.#regionActivityCues, now, prefersReducedMotion());
@@ -1326,8 +1351,8 @@ export class NetgraphRenderer implements ViewportProjector {
     context.restore();
   }
 
-  #drawActiveRoute(context: CanvasRenderingContext2D, active: ActiveRoute, now: number): void {
-    const age = now - active.started;
+  #drawActiveRoute(context: CanvasRenderingContext2D, active: ActiveRoute, now: number, accents: VisualQuality): void {
+    const age = Math.max(0, now - active.started);
     const motion = routeMotion(active.weights, age, active.duration);
     while (active.completedSegments < motion.completedSegments) {
       const segment = active.packet.segments[active.completedSegments];
@@ -1335,22 +1360,11 @@ export class NetgraphRenderer implements ViewportProjector {
       active.completedSegments += 1;
     }
 
-    for (let index = 0, boundary = 0; index < active.weights.length; index += 1) {
-      boundary += active.weights[index] ?? 0;
-      const handoffAge = age - boundary * active.duration;
-      const endpoint = active.packet.segments[index]?.to;
-      if (endpoint && handoffAge >= 0 && handoffAge <= RELAY_SPARK_MS) {
-        this.#drawHandoff(context, this.#screenPoint(endpoint.id), active.color, handoffAge / RELAY_SPARK_MS);
-      }
+    for (const pulse of active.pulses) {
+      if (pulse.start > age) break;
+      if (age < pulse.start + pulse.duration) this.#drawStationPulse(context, pulse, active.color, age, accents);
     }
-
-    const source = active.packet.segments[0]?.from;
-    if (source && age <= SOURCE_IGNITION_MS) this.#drawHandoff(context, this.#screenPoint(source.id), active.color, age / SOURCE_IGNITION_MS);
-    if (age >= active.duration) {
-      const destination = active.packet.segments.at(-1)?.to;
-      if (destination) this.#drawDestination(context, this.#screenPoint(destination.id), active.color, (age - active.duration) / DESTINATION_BLOOM_MS);
-      return;
-    }
+    if (age >= active.duration) return;
 
     const segment = active.packet.segments[motion.segmentIndex];
     if (!segment) return;
@@ -1362,17 +1376,20 @@ export class NetgraphRenderer implements ViewportProjector {
     if (!this.#pointVisible(head, 100)) return;
     const emphasis = active.packet.segments.some((hop) => hop.from.id === this.#selectedNodeID || hop.to.id === this.#selectedNodeID || hop.routeId === this.#selectedRouteID) ? 1.3 : 1;
     if (emphasis > 1) this.#stage.dataset.focusedPacketEmphasis = String(emphasis);
-    const trail = surfaceTrail(path, progress, 68 * displayPreferences().trailLength);
-    if (this.#gpu.batch.packet(trail, head, active.color, active.signature, emphasis)) return;
-    if (this.#qualityMode() === 'low' || displayPreferences().quality === 'economy' || effectStrength() === 0) {
+    const settings = displayPreferences();
+    const trail = surfaceTrail(path, progress, 68 * settings.trailLength);
+    const glints = accents !== 'low' && effectStrength() > 0;
+    if (this.#gpu.batch.packet(trail, head, active.color, active.signature, emphasis)) {
+      if (glints) drawTrailGlints(context, this.#gpu.batch, trail, active.color, age, accents, active.packet.seq);
+      return;
+    }
+    const radius = 3.45 * settings.packetSize * emphasis * graphPacketScale(head.scale);
+    if (this.#qualityMode() === 'low' || effectStrength() === 0) {
       traceSurfacePath(context, trail);
       context.strokeStyle = colorWithAlpha(active.color, 0.65);
       context.lineWidth = (active.longHaul ? 3.2 : 2.2) * emphasis;
       context.stroke();
-      context.beginPath();
-      context.arc(head.x, head.y, 3.25 * emphasis * displayPreferences().packetSize, 0, Math.PI * 2);
-      context.fillStyle = displayColor(active.color);
-      context.fill();
+      drawPacketCore(context, head, radius, active.color, active.signature);
       return;
     }
     const tail = trail[0] ?? head;
@@ -1391,66 +1408,39 @@ export class NetgraphRenderer implements ViewportProjector {
       context.lineWidth = (1 + 2.7 * index / Math.max(1, trail.length - 1)) * emphasis;
       context.stroke();
     }
-    const sparkCount = this.#qualityMode() === 'balanced' || this.#activeRoutes.length > 40 ? 1 : this.#lowPowerQuery.matches ? 2 : 3;
-    for (let index = 1; index <= sparkCount; index += 1) {
-      const amount = Math.max(0, 1 - index * 0.2);
-      const spark = graphPathPoint(path, Math.max(0, progress - (1 - amount) * 0.035));
-      context.beginPath();
-      context.arc(spark.x, spark.y, 1.5 - index * 0.18, 0, Math.PI * 2);
-      context.fillStyle = colorWithAlpha(active.color, 0.68 - index * 0.13);
-      context.fill();
-    }
+    if (glints) drawTrailGlints(context, this.#gpu.batch, trail, active.color, age, accents, active.packet.seq);
     const glowRadius = (active.longHaul ? 15 : active.crossRegion ? 12 : 10) * emphasis;
-    context.globalAlpha = displayPreferences().glow * effectStrength();
-    context.drawImage(this.#glowSprite(active.color), head.x - glowRadius, head.y - glowRadius, glowRadius * 2, glowRadius * 2);
-    context.globalAlpha = 1;
-    context.beginPath();
-    context.arc(head.x, head.y, 3.25 * emphasis * displayPreferences().packetSize, 0, Math.PI * 2);
-    context.fillStyle = displayColor(active.color);
-    context.fill();
-    if (this.#qualityMode() === 'full') {
+    if (glints && settings.glow > 0) {
+      context.globalAlpha = settings.glow * effectStrength();
+      context.drawImage(this.#glowSprite(active.color), head.x - glowRadius, head.y - glowRadius, glowRadius * 2, glowRadius * 2);
+      context.globalAlpha = 1;
+    }
+    drawPacketCore(context, head, radius, active.color, active.signature);
+    if (accents === 'full') {
       const previous = trail.at(-2) ?? tail;
       drawPacketSignature(context, head, { x: head.x - previous.x, y: head.y - previous.y }, active.color, active.signature, age);
     }
     context.restore();
   }
 
-
-  #drawHandoff(context: CanvasRenderingContext2D, point: SurfacePoint, color: string, progress: number): void {
-    if (!this.#pointVisible(point, 28)) return;
-    const pulse = Math.sin(progress * Math.PI);
-    const bright = this.#qualityMode() !== 'low' && effectStrength() > .75;
-    if (this.#tilt === 0 && this.#gpu.batch.disc(point, 5 + progress * 10, color, (1-progress)*.8, 2)) {
-      if (bright) this.#gpu.batch.disc(point, 3 + pulse * 2, color, pulse * .88);
-      return;
-    }
-    if (bright) {
-      context.beginPath();
-      context.arc(point.x, point.y, 3 + pulse * 2, 0, Math.PI * 2);
-      context.fillStyle = colorWithAlpha(color, pulse * .88);
-      context.fill();
-    }
+  #drawStationPulse(context: CanvasRenderingContext2D, pulse: GraphPulse, color: string, age: number, quality: VisualQuality): void {
+    const point = this.#screenPoint(pulse.nodeID);
+    if (!this.#pointVisible(point, 42)) return;
+    const progress = (age - pulse.start) / pulse.duration;
+    const peak = Math.sin(progress * Math.PI);
+    const depth = Math.sqrt(graphPacketScale(point.scale));
+    const arrival = pulse.kind === 'arrival';
+    const radius = depth * (arrival ? 7 + progress * 14 : 5 + progress * 10);
+    const opacity = arrival ? peak : 1 - progress;
+    const echo = quality !== 'low' && pulse.kind !== 'source' && effectStrength() > .75;
+    drawGroundRipple(context, this.#gpu.batch, point, color, progress, opacity * .8, radius, echo);
+    if (quality === 'low' || effectStrength() === 0) return;
+    const size = depth * (arrival ? 3.5 : 3 + peak * 2);
+    const light = peak * .92 * effectStrength();
+    if (this.#gpu.batch.disc(point, size, color, light)) return;
     context.beginPath();
-    surfaceArc(context, point, 5 + progress * 10);
-    context.strokeStyle = colorWithAlpha(color, (1 - progress) * 0.8);
-    context.lineWidth = 1.6;
-    context.stroke();
-  }
-
-  #drawDestination(context: CanvasRenderingContext2D, point: SurfacePoint, color: string, progress: number): void {
-    if (!this.#pointVisible(point, 28)) return;
-    const opacity = Math.sin(Math.PI * clamp(progress, 0, 1));
-    if (this.#tilt === 0 && this.#gpu.batch.disc(point, 7 + progress * 14, color, opacity*.8, 2)) {
-      if (this.#qualityMode() !== 'low' && effectStrength() > .75) this.#gpu.batch.disc(point, 3.5, color, opacity * .92);
-      return;
-    }
-    context.beginPath();
-    surfaceArc(context, point, 7 + progress * 14);
-    context.fillStyle = colorWithAlpha(color, opacity * 0.18);
-    context.fill();
-    context.beginPath();
-    context.arc(point.x, point.y, 3.5, 0, Math.PI * 2);
-    context.fillStyle = colorWithAlpha(color, opacity * 0.92);
+    context.arc(point.x, point.y, size, 0, Math.PI * 2);
+    context.fillStyle = colorWithAlpha(color, light);
     context.fill();
   }
 
@@ -1518,7 +1508,7 @@ export class NetgraphRenderer implements ViewportProjector {
     this.#residueCleanupTimer = 0;
   }
 
-  #screenPoint(nodeID: string): ScreenPoint {
+  #screenPoint(nodeID: string): SurfacePoint {
     if (this.#focusIDs && !this.#focusIDs.has(nodeID)) return {x:-1_000_000,y:-1_000_000};
     const cached = this.#screenPoints.get(nodeID);
     if (cached) return cached;
