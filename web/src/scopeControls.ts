@@ -1,3 +1,4 @@
+import { confirmControl } from './controlSignals';
 import { LANGUAGE_EVENT, t } from './language';
 import { browserStorage } from './browserStorage';
 import { DISPLAY_EVENT } from './displayPreferences';
@@ -58,11 +59,6 @@ export function mountScopeControls(view: LiveMap): void {
   const toast=panel.querySelector<HTMLElement>('.scope-toast')!;
   const density=panel.querySelector<HTMLButtonElement>('.scope-density')!;
   const regions=panel.querySelector<HTMLButtonElement>('.scope-regions')!;
-  let feedback: number | undefined;
-  const notify=(message: string): void=>{
-    window.clearTimeout(feedback); toast.textContent=t(message);
-    feedback=window.setTimeout(()=>{toast.textContent='';},4000);
-  };
   const legend=element(document,'details'); legend.className='region-legend scope-legend'; legend.id='scope-legend';
   const summary=element(document,'summary','Repeater scopes');
   const list=element(document,'div'); list.className='scope-legend-list glass';
@@ -169,8 +165,8 @@ export function mountScopeControls(view: LiveMap): void {
   clear.addEventListener('click',()=>change({focus:null}));
   view.onScopeClear=()=>change({focus:null});
   share.addEventListener('click',async()=>{
-    try { await navigator.clipboard.writeText(scopesToURL(new URL(location.href),settings).href); notify('Scope link copied.'); }
-    catch { notify('Copy the current page address to share these scope settings.'); }
+    try { await navigator.clipboard.writeText(scopesToURL(new URL(location.href),settings).href); confirmControl('Scope link copied.'); }
+    catch { confirmControl('Copy the current page address to share these scope settings.'); }
   });
   const popstate=(): void=>change(scopesFromURL(new URL(location.href)),true);
   const storage=(event: StorageEvent): void=>{ if (event.key===SCOPE_STORAGE) { try { change(normalizeScopeSettings(JSON.parse(event.newValue ?? 'null')),true); } catch { /* Keep current view on malformed input. */ } } };
@@ -180,7 +176,7 @@ export function mountScopeControls(view: LiveMap): void {
   legend.addEventListener('keydown',event=>{ if (event.key==='Escape' && legend.open) { event.preventDefault(); event.stopPropagation(); legend.open=false; summary.focus(); } });
   const dispose=(): void=>{
     view.onScopeClear=undefined;
-    window.removeEventListener(LANGUAGE_EVENT,render); window.clearTimeout(feedback); quick.remove();
+    window.removeEventListener(LANGUAGE_EVENT,render); quick.remove();
     disposed=true; pending?.abort(); pending=undefined; if (timer!==undefined) window.clearTimeout(timer);
     document.removeEventListener('visibilitychange',visibility); window.removeEventListener('popstate',popstate); window.removeEventListener('storage',storage);
     document.removeEventListener('pointerdown',outside);

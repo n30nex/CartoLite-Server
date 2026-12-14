@@ -49,7 +49,9 @@ test('View recall, wall display and economy override preserve the active scene',
   await page.locator('body').evaluate(() => (document.activeElement as HTMLElement)?.blur());
   await page.mouse.move(55, 110);
   await expect(page.locator('html')).toHaveAttribute('data-wall-idle','true',{timeout:10000});
+  await expect(page.locator('#find-control')).toHaveCSS('pointer-events', 'none');
   await page.keyboard.press('Escape');
   await expect(page.locator('html')).not.toHaveAttribute('data-wall-display','true');
+  await expect(page.locator('#find-control')).toHaveCSS('opacity','1');
   await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-opened', '1');
 });

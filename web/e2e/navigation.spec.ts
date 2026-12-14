@@ -56,11 +56,21 @@ test('one view picker keeps keyboard access and a selected node through all thre
 
 test('dismiss or reselect a view without reloading, opening another feed or changing normal 3D', async ({page}) => {
   await visualFixture(page);
+  // A missing audio API must leave navigation and 3D usable.
+  await page.addInitScript(() => {
+    for (const name of ['AudioContext', 'webkitAudioContext']) {
+      Object.defineProperty(window, name, { value: undefined, configurable: true });
+    }
+  });
   await page.goto('/netgraph/');
   await expect(page.locator('html')).toHaveAttribute('data-fixture-stream', 'ready');
+  await expect(page.locator('#sound-button')).toBeDisabled();
+  await expect(page.locator('#sound-button')).toHaveAttribute('data-control-state', 'unavailable');
   const stage = page.locator('#netgraph-stage');
   await expect(stage).toHaveAttribute('data-render-state', 'idle');
+  await expect(page.locator('#graph-3d-button')).toHaveAttribute('data-control-state', 'off');
   await page.locator('#graph-3d-button').click();
+  await expect(page.locator('#graph-3d-button')).toHaveAttribute('data-control-state', 'active');
   await expect(stage).toHaveAttribute('data-view-mode', '3d');
   const session = () => page.evaluate(() => ({ origin: performance.timeOrigin, feeds: document.documentElement.dataset.fixtureStreamsOpened }));
   const before = await session();
@@ -74,6 +84,20 @@ test('dismiss or reselect a view without reloading, opening another feed or chan
   await expect(page.locator('#view-button')).toBeFocused();
   await expect(stage).toHaveAttribute('data-view-mode', '3d');
   await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-active', '1');
+  expect(await session()).toEqual(before);
+
+  // Dismissing search must leave the underlying Follow session alone.
+  const follow = page.locator('#follow-button');
+  await follow.click();
+  await expect(page.locator('#follow-card')).toBeVisible();
+  await page.keyboard.press('/');
+  await expect(page.locator('#node-search')).toBeFocused();
+  await page.locator('#find-panel .find-filters summary').focus();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#find-button')).toBeFocused();
+  await expect(page.locator('#follow-card')).toBeVisible();
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  await expect(stage).toHaveAttribute('data-view-mode', '3d');
   expect(await session()).toEqual(before);
 });
 

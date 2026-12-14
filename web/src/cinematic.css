@@ -100,12 +100,37 @@ html:root[data-cinematic] .director-enabled:not([data-follow-inspect="true"]) .n
 
 @media(max-width:900px),(pointer:coarse) {
  html:root[data-cinematic] .maplibregl-ctrl-bottom-right { top:max(68px,calc(env(safe-area-inset-top) + 64px)); bottom:auto; }
+ html:root[data-cinematic][data-view-class="mobile"] #app:has(.region-legend:not([hidden])) .route-legend { top:calc(max(68px,calc(env(safe-area-inset-top) + 64px)) + var(--map-credits-height,44px) + 12px); bottom:auto; }
+ html:root[data-cinematic] #app .maplibregl-ctrl-bottom-right:has(.maplibregl-ctrl-attrib[open]) { z-index:13; }
+ html:root[data-cinematic] #app:not(.director-enabled):has(#node-inspector-sheet:not([hidden])) #follow-card { visibility:hidden; }
+}
+@media(max-height:520px) and (orientation:landscape) {
+ /* Reserve the 44px attribution control, including the gap on either side. */
+ html:root[data-mobile-dock=true] #app #follow-card {
+   right:calc(64px + env(safe-area-inset-right));
+   max-width:calc(100vw - 76px - env(safe-area-inset-right) - env(safe-area-inset-left));
+ }
+ /* A selected node frees the legend button slot. Keep route hits near the
+    centre clear by leaving its inspector against the outer edge. */
+ html:root[data-mobile-dock=true] #app:has(#legend[data-focused=true],#node-inspector-sheet:not([hidden])) .maplibregl-ctrl-bottom-right {
+   top:var(--find-top); right:calc(var(--find-edge) + 44px);
+ }
+ html:root[data-mobile-dock=true] #app:has(#node-inspector-sheet:not([hidden])) #legend-toggle { display:none; }
+ /* Keep the packet key together instead of letting the card mask half of it. */
+ html:root[data-mobile-dock=true] #app:has(#follow-card:not([hidden])) #route-legend {
+   left:max(12px,env(safe-area-inset-left)); right:auto; top:max(68px,calc(env(safe-area-inset-top) + 64px)); bottom:auto;
+ }
+ html:root[data-mobile-dock=true][data-terminal] #app:has(#follow-card:not([hidden])) #route-legend { top:max(104px,calc(env(safe-area-inset-top) + 100px)); }
+ html:root[data-mobile-dock=true] #app:has(#node-inspector-sheet:not([hidden])) #route-legend { visibility:hidden; }
+}
+@media(max-width:520px) and (orientation:landscape) {
+ html:root[data-mobile-dock=true] #app:has(#follow-card:not([hidden])) #route-legend { visibility:hidden; }
 }
 html:root[data-cinematic] .maplibregl-ctrl-attrib-button::before { content:'\00a9'; }
 
 /* Leave the map corners for the legend and credits, beside the desktop dock. */
 @media(min-width:901px) and (pointer:fine) {
- html:root[data-cinematic] .controls { min-height:0; padding:3px; border-radius:12px; }
+ html:root[data-cinematic] .controls { min-height:0; padding:2px; border-radius:12px; }
  html:root[data-cinematic] #app .route-legend { bottom:max(calc(var(--dock-bottom) + 64px),calc(var(--map-credits-height,32px) + 20px)); }
  html:root[data-cinematic] .controls .control-button:not(:where(#view-panel *), .layers-panel *, .sound-panel *, .find-panel *, .display-panel *) { min-width:34px; min-height:34px; padding-inline:8px; gap:4px; border-radius:8px; font-size:11px; }
  html:root[data-cinematic] .controls .icon-button { width:34px; }
@@ -137,12 +162,11 @@ html:root #view-panel .control-button { width:100%; min-height:44px; justify-con
 html:root #view-panel .control-button > span { display:inline; position:static; width:auto; height:auto; clip:auto; margin:0; overflow:visible; }
 html:root #view-panel #legend { position:static; width:auto; max-width:none; padding:12px 4px 4px; border:0; box-shadow:none; background:transparent; font-size:11px; }
 html:root[data-mobile-dock="true"] { --dock-bottom:calc(var(--keyboard-offset,0px) + max(8px,env(safe-area-inset-bottom))); }
-html:root[data-mobile-dock="true"] .controls { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:2px; width:calc(100vw - max(8px,env(safe-area-inset-left)) - max(8px,env(safe-area-inset-right))); max-width:650px; min-height:0; max-height:none; left:50%; bottom:var(--dock-bottom); padding:4px; overflow:visible; }
+html:root[data-mobile-dock="true"] .controls { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:2px; width:calc(100vw - max(8px,env(safe-area-inset-left)) - max(8px,env(safe-area-inset-right))); max-width:650px; min-height:0; max-height:none; left:50%; bottom:var(--dock-bottom); padding:4px; overflow:visible; }
 html:root[data-mobile-dock="true"] .controls > :is(button,div):not(.view-menu),html:root[data-mobile-dock="true"] #view-button { min-width:0; width:100%; }
 html:root[data-mobile-dock="true"] .controls > button,html:root[data-mobile-dock="true"] .controls > div > button { width:100%; min-width:44px; min-height:46px; padding:4px 2px; justify-content:center; flex-direction:column; gap:2px; font-size:12px; border:0; }
 html:root[data-mobile-dock="true"] .controls > :is(button,div) > button > span:not([aria-hidden]),html:root[data-mobile-dock="true"] .controls > button > span:not([aria-hidden]) { display:inline; }
 html:root[data-mobile-dock="true"][data-text-size="large"] .controls > button,html:root[data-mobile-dock="true"][data-text-size="large"] .controls > div > button { font-size:15px; }
-html:root[data-mobile-dock="true"] .controls #find-control { order:1; }
 html:root[data-mobile-dock="true"] .controls :is(.layers-disclosure,.display-disclosure) { order:2; }
 html:root[data-mobile-dock="true"] .controls #follow-button { order:3; }
 html:root[data-mobile-dock="true"] .controls :is(#terrain-shortcut,#graph-3d-button) { order:4; }
@@ -178,7 +202,6 @@ html:root[data-mobile-dock="true"]:has(#view-panel:not([hidden])) :is(.node-insp
 
 @media(max-width:900px),(pointer:coarse) { html:root[data-cinematic][data-native-app] #app #legend-toggle { right:68px; } }
 
-@media(max-width:359px) { html:root[data-mobile-dock="true"][data-text-size="large"] .controls { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 
 /* Keep dismissal and activity actions in reach while the card body scrolls. */
 html:root[data-cinematic] .follow-card > header { position:sticky; top:0; z-index:2; background:var(--panel-solid); }
@@ -211,10 +234,120 @@ html:root[data-cinematic] .map-notice { bottom:calc(var(--dock-bottom,12px) + va
 /* Error notices retain a semantic state across every interface palette. */
 html:root .glass.fatal { color:var(--danger); border-color:var(--danger); }
 
-/* Match the other touch controls without taking space in the desktop dock. */
-html:root[data-mobile-dock="true"] :is(#terrain-shortcut,#graph-3d-button)::before {
-  content:""; width:16px; height:16px; background:currentColor;
-  mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='black' stroke-width='1.9' stroke-linejoin='round' d='M12 2 2 7v10l10 5 10-5V7ZM2 7l10 5 10-5M12 12v10'/%3E%3C/svg%3E") center/contain no-repeat;
+/* Keep the three live actions legible independently of colour or label length. */
+html:root[data-cinematic] .controls [data-control-state] {
+  position:relative; border:0; font-weight:600; line-height:1.25;
+  font-variant-numeric:tabular-nums;
+}
+html:root[data-cinematic] .controls .action-mark {
+  display:block; width:18px; height:18px; flex:none; fill:none; stroke:currentColor;
+  stroke-linecap:round; stroke-linejoin:round; stroke-width:1.8;
+}
+html:root[data-cinematic] .controls [data-control-state="active"] {
+  color:var(--ink-strong); background:var(--selected); box-shadow:inset 0 -2px var(--focus-ring);
+}
+html:root[data-cinematic] .controls [data-control-state="active"] .action-mark { color:var(--focus-ring); }
+html:root[data-cinematic] .controls [data-control-state="muted"] {
+  color:var(--ink); background:transparent; box-shadow:none;
+}
+html:root[data-cinematic] .controls [data-control-state="muted"] .action-mark { color:var(--muted); }
+html:root[data-cinematic] .controls :is([data-control-state="held"],[data-control-state="resume"]) {
+  color:var(--warning); background:var(--field-bg); box-shadow:inset 0 -2px var(--warning);
+}
+html:root[data-cinematic] .controls [data-control-state="unavailable"] {
+  color:var(--disabled); background:var(--field-bg); box-shadow:none; cursor:not-allowed;
+}
+html:root[data-cinematic] .controls :is(.control-button,[aria-controls]):focus-visible {
+  outline:2px solid var(--focus-ring); outline-offset:-3px;
+}
+html:root[data-cinematic] .controls :is(#sound-button,#layers-summary,#display-button)[aria-expanded="true"] {
+  background:var(--selected); box-shadow:inset 0 0 0 1px var(--focus-ring);
+}
+html:root[data-cinematic] .controls #sound-state { display:none; }
+@media(min-width:1100px) and (pointer:fine) {
+  html:root[data-cinematic] .controls #sound-button[data-control-state=resume] #sound-state {
+    display:inline; font-size:inherit; color:var(--warning);
+  }
+}
+@media(hover:hover) {
+  html:root[data-cinematic] .controls button[data-control-state]:enabled:hover { background:var(--selected); }
+}
+html:root[data-mobile-dock="false"] .controls :is(#view-button,#follow-button,#sound-button,#terrain-shortcut,#graph-3d-button,#display-button,#display-shortcut,#layers-summary) {
+  gap:6px; padding-inline:10px; min-height:36px; font-size:12px; letter-spacing:.005em;
+}
+html:root[data-mobile-dock="false"][data-text-size="large"] .controls :is(#view-button,#follow-button,#sound-button,#terrain-shortcut,#graph-3d-button,#display-button,#display-shortcut,#layers-summary) {
+  font-size:15px;
+}
+html:root[data-cinematic] .controls :is(#view-panel,#sound-panel,#layers-panel,#display-panel) {
+  line-height:1.4; scroll-padding-block:62px 16px;
+}
+html:root[data-cinematic] .controls :is(#view-panel,#sound-panel,#layers-panel,#display-panel) header strong { font-size:14px; }
+html:root[data-cinematic][data-text-size="large"] .controls :is(#view-panel,#sound-panel,#layers-panel,#display-panel) header strong { font-size:16px; }
+html:root[data-cinematic] .controls :is(.panel-close,#view-panel header button):hover { background:var(--selected); }
+html:root[data-mobile-dock="true"] #view-panel { width:100%; }
+html:root[data-mobile-dock="true"] .controls > :is(button,div) button,html:root[data-mobile-dock="true"] .controls > button {
+  touch-action:manipulation;
+}
+html:root[data-mobile-dock="true"] .controls > div > button > span:not([aria-hidden]),html:root[data-mobile-dock="true"] .controls > button > span:not([aria-hidden]) {
+  white-space:normal; overflow-wrap:anywhere; line-height:1.2;
+}
+html:root[data-mobile-dock="true"] .controls #sound-state { display:none; }
+@media(max-width:380px) {
+  html:root[data-mobile-dock="true"][data-text-size="large"] .controls {
+    grid-template-columns:1fr 1.24fr 1fr minmax(44px,.78fr) 1fr;
+  }
 }
 
-:root[data-instance-name] #topbar .brand > span:last-child { max-width:min(26vw,16ch); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+/* Keep the top corners for status and Find, including the native overflow slot. */
+html:root[data-mobile-dock="false"] #netgraph-app #graph-summary {
+  top:var(--find-top); right:calc(var(--find-edge) + 228px); left:auto;
+  max-width:calc(100vw - 588px); gap:8px;
+}
+html:root[data-mobile-dock="false"] #graph-summary .graph-scope {
+  max-width:100%; overflow-wrap:anywhere;
+}
+html:root[data-mobile-dock="false"] #netgraph-app .graph-focus {
+  top:max(68px,calc(env(safe-area-inset-top) + 64px)); left:12px; right:auto;
+}
+html:root[data-mobile-dock="false"] #netgraph-app .region-options { left:0; right:auto; }
+html:root[data-mobile-dock="false"] #netgraph-app:has(.graph-scope:not([hidden])) #node-inspector-sheet {
+  top:calc(var(--graph-controls-bottom,116px) + 8px);
+  max-height:calc(100dvh - var(--dock-height) - var(--dock-bottom) - var(--graph-controls-bottom,116px) - 24px);
+}
+@media(max-height:520px) and (orientation:landscape) {
+  html:root[data-mobile-dock="true"] #netgraph-app #graph-summary {
+    top:var(--find-top); right:calc(var(--find-edge) + 52px); left:auto; max-width:calc(100vw - var(--find-edge) - 232px);
+  }
+}
+html:root[data-cinematic] #app .scope-quick {
+  left:max(12px,env(safe-area-inset-left)); right:auto;
+  top:max(68px,calc(env(safe-area-inset-top) + 64px));
+}
+html:root[data-terminal] #app #terminal-status {
+  left:max(12px,env(safe-area-inset-left)); right:auto; top:max(68px,calc(env(safe-area-inset-top) + 64px));
+  max-width:calc(100vw - 90px); min-height:24px; line-height:1.25;
+}
+html:root[data-terminal] #app .scope-quick { top:max(105px,calc(env(safe-area-inset-top) + 101px)); }
+html:root[data-mobile-dock=false] #app #follow-card { top:max(122px,calc(env(safe-area-inset-top) + 118px)); max-height:calc(100dvh - var(--dock-height) - var(--dock-bottom) - 140px - env(safe-area-inset-top)); overflow:auto; }
+html:root[data-terminal][data-mobile-dock=false] #app #follow-card { top:max(158px,calc(env(safe-area-inset-top) + 154px)); max-height:calc(100dvh - var(--dock-height) - var(--dock-bottom) - 176px - env(safe-area-inset-top)); }
+html:root[data-mobile-dock=true] #app:has(#follow-card:not([hidden])) .scope-quick { visibility:hidden; }
+@media(max-width:480px),(max-height:520px) {
+  html:root[data-terminal] #terminal-status :is(strong,.terminal-scope) { display:none; }
+}
+@media(max-height:520px) {
+  html:root[data-mobile-dock=false] #app:has(#follow-card:not([hidden])) :is(.scope-quick,#terminal-status) { visibility:hidden; }
+  html:root[data-mobile-dock=false] #app #follow-card { top:max(68px,calc(env(safe-area-inset-top) + 64px)); max-height:calc(100dvh - var(--dock-height) - var(--dock-bottom) - 86px - env(safe-area-inset-top)); }
+}
+#control-toast {
+  position:fixed; z-index:32; pointer-events:none; top:max(72px,calc(env(safe-area-inset-top) + 64px));
+  left:50%; transform:translateX(-50%); max-width:min(390px,calc(100vw - 32px));
+  padding:9px 14px; border-radius:var(--radius-panel); border:1px solid var(--focus-ring);
+  background:var(--panel-solid); color:var(--ink-strong); box-shadow:var(--panel-shadow);
+  font-size:13px; font-weight:600; line-height:1.4; text-align:center;
+}
+#control-toast:empty { border:0; padding:0; width:1px; height:1px; clip-path:inset(50%); }
+:root[data-mobile-dock=true] #control-toast { width:max-content; top:var(--find-top); }
+:root[data-text-size=large] #control-toast { font-size:16px; }
+:root[data-motion=full] #control-toast:not(:empty) { animation:control-confirm 160ms ease-out; }
+@keyframes control-confirm { from { opacity:0; translate:0 -4px; } }
+@media (prefers-reduced-motion:reduce) { #control-toast:not(:empty) { animation:none; } }

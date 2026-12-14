@@ -14,7 +14,6 @@ export function createRouteInspector(document: Document, routes: readonly RouteV
   close.textContent = '×'; close.setAttribute('aria-label', 'Close connection details'); close.addEventListener('click', options.onClose);
   header.append(title, close); root.append(header);
   if (routes.length !== 1) {
-    const hint = document.createElement('p'); hint.textContent = 'Several lines meet here. Choose the endpoints you want to inspect.'; root.append(hint);
     const list = document.createElement('div'); list.className = 'neighbor-list';
     for (const route of routes) {
       const from = nodes.get(route.fromId), to = nodes.get(route.toId);
@@ -46,6 +45,6 @@ export function createRouteInspector(document: Document, routes: readonly RouteV
   }
   root.append(facts);
   const note = document.createElement('p'); note.className = 'inspector-window-note';
-  note.textContent = `Heard within ${options.window}. Totals include earlier observations. Distance is between reported node positions; graph height is schematic. Live packet motion shows observed direction.`;
+  note.textContent = `Heard within ${options.window}. Totals include earlier observations.`;
   root.append(note); return root;
 }

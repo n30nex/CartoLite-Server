@@ -1,0 +1,84 @@
+/* Search shares the map's status row and leaves the dock free for view tools. */
+:root {
+  --find-edge: max(12px, env(safe-area-inset-right));
+  --find-top: max(12px, env(safe-area-inset-top));
+}
+:root[data-native-app] { --find-edge: calc(56px + max(12px, env(safe-area-inset-right))); }
+main > #find-control {
+  position: fixed; z-index: 15; right: var(--find-edge); top: var(--find-top);
+  display: flex;
+}
+:root[data-wall-idle] #find-control:not(:focus-within):has([aria-expanded="false"]#find-button) {
+  opacity: 0; pointer-events: none;
+}
+#find-control #find-button {
+  height: 44px; width: 218px; justify-content: flex-start; gap: 9px;
+  padding: 0 10px 0 13px; border-radius: var(--radius-panel);
+  font-size: 13px; font-weight: 550;
+}
+#find-button svg { width: 18px; height: 18px; color: var(--focus-ring); }
+#find-button kbd {
+  margin-left: auto; border-radius: var(--radius-control); border: 1px solid var(--divider);
+  background: var(--field-bg); color: var(--ink); font: 13px/22px var(--font-data);
+  min-width: 24px; text-align: center;
+}
+#find-control #find-button:is(:hover,:focus-visible,[aria-expanded=true]):enabled {
+  border-color: var(--focus-ring); background: var(--selected); color: var(--ink-strong);
+}
+#find-button:disabled svg { color: inherit; }
+#find-button:disabled kbd { visibility: hidden; }
+#find-control #find-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+:root[data-text-size=large] #find-control #find-button { font-size: 15px; }
+
+/* Use the visual viewport for a keyboard-resized screen. The keyboard inset
+   already contributes to --dock-bottom, so do not count it twice. */
+#find-control #find-panel {
+  --results-edge: var(--find-edge);
+  position: absolute; top: calc(100% + 8px); right: calc(var(--results-edge) - var(--find-edge));
+  left: auto; bottom: auto;
+  width: min(346px, calc(100vw - var(--results-edge) - max(12px, env(safe-area-inset-left))));
+  max-height: calc(var(--available-height,100dvh) - var(--find-top) - 60px - var(--dock-height,54px) - var(--dock-bottom,12px) + var(--keyboard-offset,0px));
+  padding: 8px; gap: 4px; overflow: auto; overscroll-behavior: contain;
+  border-radius: var(--radius-panel); flex-direction: column;
+}
+#find-control #find-panel:not([hidden]) { display: flex; }
+#find-panel header { gap: 4px; flex: none; }
+#find-panel #node-search { min-width: 0; flex: 1; font-size: 16px; }
+#find-panel .panel-close { flex: none; }
+#find-panel .panel-close:is(:hover,:focus-visible) { background: var(--selected); }
+#find-panel .find-filters summary { padding-inline: 6px; }
+#find-panel .node-search-results:empty { display: none; }
+#find-panel .node-search-results { min-height: 60px; }
+#find-panel header label, #find-panel .search-guide {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  clip-path: inset(50%); white-space: nowrap; overflow: hidden;
+}
+main:has(#find-panel:not([hidden])) #node-inspector-sheet { visibility: hidden; }
+
+@media (max-width: 900px), (pointer: coarse) {
+  #find-control #find-button { width: 44px; padding: 0; justify-content: center; }
+  #find-button kbd { display: none; }
+  #find-button span {
+    position: absolute; width: 1px; height: 1px; margin: -1px;
+    clip-path: inset(50%); white-space: nowrap; overflow: hidden;
+  }
+  /* Leave the copyright control reachable alongside the results. */
+  #app #find-control #find-panel { --results-edge: max(var(--find-edge), calc(64px + env(safe-area-inset-right))); }
+  html:root[data-cinematic] #app #legend #legend-toggle { right: calc(var(--find-edge) + 52px); }
+  html:root[data-cinematic] #app .maplibregl-ctrl-bottom-right { right: env(safe-area-inset-right); }
+  html:root[data-cinematic] #topbar {
+    left: max(12px, env(safe-area-inset-left));
+    max-width: calc(100vw - max(12px, env(safe-area-inset-left)) - var(--find-edge) - 104px);
+  }
+  html:root[data-cinematic] #netgraph-app #topbar {
+    max-width: calc(100vw - max(12px, env(safe-area-inset-left)) - var(--find-edge) - 52px);
+  }
+  #topbar #status { min-width: 0; }
+  #topbar #status-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #topbar .status-dot { flex: none; }
+  #netgraph-app:has(#find-panel:not([hidden])) #graph-summary { visibility: hidden; }
+}
+@media (max-width: 380px) {
+  html:root #topbar { padding-inline: 6px; gap: 6px; }
+  #topbar #traffic-meter { display: none; }
+}

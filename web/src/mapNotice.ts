@@ -20,7 +20,7 @@ export function attachMapNotice(map: MapLibreMap, container: HTMLElement): (mess
   actions.append(graph, retry, close); notice.append(text, actions);
   container.parentElement?.append(notice);
   const show = (message: string, problem = message): void => {
-    if (dismissed.has(problem) || (!notice.hidden && currentProblem === problem)) return;
+    if (window.top !== window || dismissed.has(problem) || (!notice.hidden && currentProblem === problem)) return;
     currentProblem = problem; text.textContent = message; notice.hidden = false;
   };
   // Never forward provider error text: tile URLs can include browser credentials.

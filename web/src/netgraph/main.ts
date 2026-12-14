@@ -1,3 +1,4 @@
+import { confirmControl, setControlState } from '../controlSignals';
 import { isFrench, LANGUAGE_EVENT, refreshLanguage, t } from '../language';
 import { trafficNow } from '../clock';
 import { required } from '../dom';
@@ -124,6 +125,7 @@ async function start(): Promise<void> {
     const updateCamera = mountGraphCamera(graph);
     const graphControls = [findButton, resetButton, zoomInButton, zoomOutButton, routeWindow, required<HTMLButtonElement>('graph-3d-button')];
     for (const control of graphControls) control.disabled = true;
+    updateCamera();
     syncCamera = () => {
       updateCamera(); syncRegions();
       const focus = document.querySelector<HTMLSelectElement>('.graph-focus select');
@@ -327,7 +329,7 @@ async function start(): Promise<void> {
       updateSummary();
       renderInspector();
     });
-    resetButton.addEventListener('click', () => { navigate(); graph.home(); });
+    resetButton.addEventListener('click', () => { navigate(); graph.home(); confirmControl('View reset'); });
     zoomInButton.addEventListener('click', () => { navigate(); graph.zoomBy(1.5); });
     zoomOutButton.addEventListener('click', () => { navigate(); graph.zoomBy(1 / 1.5); });
     stage.addEventListener('keydown', (event) => {
@@ -352,6 +354,7 @@ async function start(): Promise<void> {
     });
     refreshSearch = wireSearch(graph, (nodeID) => selectNode(nodeID, true));
     for (const control of graphControls) control.disabled = false;
+    updateCamera();
     app.dataset.loading = 'false';
 
     let wasHidden = document.hidden;
@@ -382,7 +385,7 @@ async function start(): Promise<void> {
       void liveFeed.resume();
     });
     document.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
       const activeMenu = !soundPanel.hidden ? soundButton : !findPanel.hidden ? findButton : undefined;
       closeSoundPanel();
       closeFindPanel();
@@ -460,6 +463,8 @@ function configureSound(sonifier: RouteSonifier): void {
   sonifier.setStatusListener((status) => updateSound(status, sonifier.getVolume(), sonifier.getScene()));
   if (!sonifier.supported()) {
     soundButton.disabled = true;
+    setControlState(soundButton, 'sound', 'unavailable');
+    soundButton.title = t('Route sounds are unavailable in this browser');
     soundToggle.disabled = true;
     soundScene.disabled = true;
     soundVolume.disabled = true;

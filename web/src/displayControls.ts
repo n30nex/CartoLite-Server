@@ -1,3 +1,4 @@
+import { confirmControl } from './controlSignals';
 import './display.css';
 import { mountLanguage } from './language';
 import { mountViewingModes } from './viewingModes';
@@ -67,7 +68,7 @@ export function mountDisplayControls(parent: HTMLElement, surface: 'map' | 'netg
       if (input.value !== 'custom') updateDisplay({ preset: input.value as DisplayPreferences['preset'], ...ROUTE_PRESETS[input.value as keyof typeof ROUTE_PRESETS] });
     } else updateDisplay({ [key]: input.value, ...(key === 'pattern' ? { preset: 'custom' as const } : {}) });
   });
-  section.querySelector('.display-reset')?.addEventListener('click', () => updateDisplay({ preset: DEFAULT_DISPLAY.preset, ...ROUTE_PRESETS[DEFAULT_DISPLAY.preset === 'neon' ? 'neon' : 'crisp'] }));
+  section.querySelector('.display-reset')?.addEventListener('click', () => { updateDisplay({ preset: DEFAULT_DISPLAY.preset, ...ROUTE_PRESETS[DEFAULT_DISPLAY.preset === 'neon' ? 'neon' : 'crisp'] }); confirmControl('Route style reset'); });
   window.addEventListener(DISPLAY_EVENT, sync);
   sync();
 }

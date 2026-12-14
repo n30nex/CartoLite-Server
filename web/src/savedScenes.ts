@@ -31,7 +31,7 @@ export function mountScenes(parent: HTMLElement, capture: () => Omit<Scene, 'nam
   if (parent.querySelector('.scene-bookmarks')) return;
   const root = document.createElement('details');
   root.className = 'scene-bookmarks';
-  root.innerHTML = `<summary>Saved views</summary><p>Save this camera, layer selection and link window on this device.</p>
+  root.innerHTML = `<summary>Saved views</summary>
     <div><input aria-label="View name" placeholder="View name" maxlength="36" autocomplete="off"><button type="button">Save</button></div>
     <p role="status"></p><section aria-label="Saved views"></section>`;
   parent.prepend(root);

@@ -1,3 +1,5 @@
+import { confirmControl } from './controlSignals';
+import { controlHelp } from './controlHelp';
 import { colourHSL, hslColour, normalizeTerminal, terminalNeedsRecovery, TERMINAL_COLOURS, TERMINAL_FONTS, TERMINAL_PRESETS, terminalPreset, type TerminalColour, type TerminalPreset, type TerminalProfile } from './terminalProfile';
 
 /** One editor inside Display: no extra floating panel or live-feed owner. */
@@ -17,23 +19,27 @@ export function terminalControls(initial: TerminalProfile, change: (value: Termi
       ${slider('mapBrightness','Map brightness',.15,1.3,.05)}
       ${slider('labelBrightness','Place label brightness',.4,1.3,.05)}
       ${slider('liveGlow','Live glow',0,2,.1)}
-      <p>Routes stay sharp above the map. Use Route style and Advanced route styling below for solid, dashed or dotted lines, width, opacity, packet size and trails. Glow respects Effects, Motion and Graphics settings.</p>
     </details>
     <details><summary>Typography</summary>
       <label>Map font<select data-terminal="font" aria-label="Terminal map font">${fonts}</select></label>
       ${slider('fontSize','Map font size',10,24,1)}${slider('weight','Font weight',400,700,100)}
       <label>Interface font<select data-terminal="uiFont" aria-label="Terminal interface font">${fonts}</select></label>
       ${slider('uiScale','Interface scale',.9,1.35,.05)}
-      <p>Fonts affect labels, ASCII and controls. Braille and pixel map shapes keep their fixed grid. Missing characters use the system font. <a href="/fonts/terminal/README.txt" target="_blank" rel="noopener">Font credits</a></p>
     </details>
     <details class="terminal-colours"><summary>Element colours</summary>
       <label>Element<select aria-label="Terminal colour element">${[...new Set(Object.values(TERMINAL_COLOURS).map(v=>v[0]))].map(group=>`<optgroup label="${group}">${Object.entries(TERMINAL_COLOURS).filter(([,v])=>v[0]===group).map(([id,v])=>`<option value="${id}">${v[1]}</option>`).join('')}</optgroup>`).join('')}</select></label>
       <div class="terminal-colour-inputs"><input type="color" aria-label="Terminal element colour"><input type="text" aria-label="Terminal colour hex" maxlength="7" spellcheck="false" pattern="#[0-9a-fA-F]{6}"></div>
       ${slider('hue','Hue',0,360,1)}${slider('saturation','Saturation',0,100,1)}${slider('lightness','Lightness',0,100,1)}
       <button type="button" data-reset-colour>Reset this colour</button>
-      <p>Traffic colours are shared by routes, packets and their legend. This editor keeps readable colours so you can always undo a change.</p>
-    </details>
-    <p>Saved on this device; updates other Terminal tabs. Map, Netgraph, layers, sound and volume keep their saved settings. R repeater · C companion · H room · S sensor · @ selected.</p>`;
+    </details>`;
+  const help = controlHelp('terminal');
+  help.insertAdjacentHTML('beforeend', `
+    <p>R repeater · C companion · H room · S sensor · @ selected.</p>
+    <p>Route style sets line patterns, width and trails. Effects, Motion and Graphics limit glow.</p>
+    <p>Routes, packets and their legend share colours. This editor stays readable so you can undo a change.</p>
+    <p>Fonts change labels, ASCII and controls. Braille and pixels keep their grid. Missing characters use the system font. <a href="/fonts/terminal/README.txt" target="_blank" rel="noopener">Font credits</a></p>
+    <p>Changes sync across Terminal tabs on this device.</p>`);
+  settings.append(help);
   let current = initial;
   const element = settings.querySelector<HTMLSelectElement>('[aria-label="Terminal colour element"]')!;
   const colour = settings.querySelector<HTMLInputElement>('[type=color]')!;
@@ -93,7 +99,7 @@ export function terminalControls(initial: TerminalProfile, change: (value: Termi
     update(key==='palette'?terminalPreset(input.value as TerminalPreset):{...current,[key]:key==='size'?Number(input.value):input.value});
   });
   settings.querySelector('[data-reset-colour]')!.addEventListener('click',()=>update({...current,colours:{...current.colours,[element.value]:terminalPreset(current.palette).colours[element.value as TerminalColour]}}));
-  settings.querySelector('[data-reset-terminal]')!.addEventListener('click',()=>update(terminalPreset('ansi')));
+  settings.querySelector('[data-reset-terminal]')!.addEventListener('click',() => { update(terminalPreset('ansi')); confirmControl('Terminal display reset'); });
   sync(initial);
   return {settings,sync};
 }

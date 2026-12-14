@@ -28,7 +28,7 @@ test('keeps tablet portrait controls compact, separated, and touch sized', async
   expect(chrome).toHaveLength(2);
   expect(chrome[0].bottom <= chrome[1].top || chrome[0].right <= chrome[1].left).toBe(true);
 
-  const primarySizes = await page.locator('#follow-button, #sound-button, #view-button, #layers-summary').evaluateAll(
+  const primarySizes = await page.locator('#follow-button, #sound-button, #view-button, #layers-summary, #find-button, #terrain-shortcut').evaluateAll(
     (elements) => elements.map((element) => {
       const bounds = element.getBoundingClientRect();
       return { width: bounds.width, height: bounds.height };

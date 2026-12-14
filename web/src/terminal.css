@@ -55,7 +55,6 @@ html:root[data-terminal] #app[data-traffic-kind="other"] { --traffic-rgb:var(--t
 [data-terminal] .maplibregl-control-container > div { z-index: 6; }
 [data-terminal-fallback] .terminal-canvas { display: none; }
 #terminal-status { position: absolute; top: 60px; left: 14px; right: 14px; z-index: 5; display: flex; flex-wrap: wrap; gap: 4px 18px; width: fit-content; max-width: calc(100% - 28px); padding: 5px 8px; border: 1px solid var(--panel-border); background:var(--panel-solid); color:var(--terminal-accent); font-size:calc(11px * var(--terminal-scale,1)); pointer-events:none; }
-.terminal-help { color:var(--muted); }
 /* The editor is a recovery surface even when the chosen UI colours are illegible. */
 html:root .terminal-settings { margin:8px 0; padding:10px; border:1px solid #527885; display:grid; gap:10px; min-width:0; color:#d5e6df; background:#050b10; font:12px/1.5 ui-monospace,monospace; color-scheme:dark; }
 .terminal-settings legend { color:#79f8c4; font-weight:bold; }
@@ -83,10 +82,9 @@ html:root[data-terminal] .terminal-settings input[type=range] { accent-color:#79
 .terminal-notice[hidden] { display: none; }
 @media(max-width:900px), (pointer:coarse) {
   #terminal-status { top: max(52px, calc(env(safe-area-inset-top) + 45px)); font-size: 10px; gap: 4px 10px; }
-  .terminal-help { display: none; }
   html:root .terminal-settings :is(input,select,button,summary) { min-height:44px; }
 }
-@media(max-height:480px) { #terminal-status { top: 8px; left: 205px; right: 8px; max-width: calc(100% - 220px); } #terminal-status strong, .terminal-help { display: none; } }
+@media(max-height:480px) { #terminal-status { top: 8px; left: 205px; right: 8px; max-width: calc(100% - 220px); } #terminal-status strong { display: none; } }
 
 /* Emergency entry points inherit a fixed palette only when custom UI ink is unreadable. */
 html:root[data-terminal][data-terminal-recovery="true"] :is(#view-panel,#layers-panel > header,#layers-panel > .map-options-header,#view-button,#layers-summary,#display-shortcut) {

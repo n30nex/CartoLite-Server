@@ -101,10 +101,13 @@ test('map navigation and controls remain separate across laptop and narrow phone
   for (const width of [1440, 1280, 1180, 1000, 900, 800, 620, 520, 393, 360, 320]) {
     await page.setViewportSize({ width, height: 850 });
     await expect(page.locator('html')).toHaveAttribute('data-view-class', width <= 900 ? 'mobile' : 'desktop');
-    await expect.poll(() => page.locator('#topbar, .controls').evaluateAll((elements) => {
-      const [navigation, controls] = elements.map((element) => element.getBoundingClientRect());
-      return [navigation, controls].every((rect) => rect.left >= 0 && rect.right <= innerWidth)
-        && (navigation.right <= controls.left || navigation.bottom <= controls.top);
+    await expect.poll(() => page.evaluate(() => {
+      const navigation = document.getElementById('topbar')!.getBoundingClientRect();
+      const controls = document.querySelector('.controls')!.getBoundingClientRect();
+      const find = document.getElementById('find-button')!.getBoundingClientRect();
+      return [navigation, controls, find].every(rect => rect.left >= 0 && rect.right <= innerWidth)
+        && (navigation.right <= controls.left || navigation.bottom <= controls.top)
+        && navigation.right <= find.left && find.bottom < controls.top;
     }), { message: `Toolbar should not overlap at ${width}px` }).toBe(true);
     await expect(page.locator('#status-text')).toBeVisible();
   }

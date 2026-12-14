@@ -330,10 +330,16 @@ export class LiveMap {
     this.#updateRouteRepresentation();
     this.map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
     const credits = this.container.querySelector<HTMLElement>('.maplibregl-ctrl-attrib')!;
-    // Credits stay one tap away without covering the stationary first phone view.
-    this.map.once('load', () => {
-      if (matchMedia('(max-width: 900px), (pointer: coarse)').matches && credits.hasAttribute('open')) credits.querySelector<HTMLElement>('summary')?.click();
-    });
+    // The feed can be interactive well before the basemap finishes loading.
+    // Collapse the default credits immediately, then respect an explicit opening.
+    const creditButton = credits.querySelector<HTMLElement>('summary');
+    let userOpened = false;
+    const compactCredits = () => {
+      if (!userOpened && matchMedia('(max-width: 900px), (pointer: coarse)').matches && credits.hasAttribute('open')) creditButton?.click();
+    };
+    compactCredits();
+    creditButton?.addEventListener('click', event => { if (event.isTrusted) userOpened = true; });
+    this.map.once('load', compactCredits);
     const creditSize = new ResizeObserver(() => document.documentElement.style.setProperty('--map-credits-height', `${credits.offsetHeight}px`));
     creditSize.observe(credits);
     this.map.once('remove', () => creditSize.disconnect());

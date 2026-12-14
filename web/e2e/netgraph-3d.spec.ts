@@ -187,6 +187,7 @@ test('graph controls wait for the initial snapshot before accepting interaction'
   await page.goto('/netgraph/');
   await expect(page.locator('#find-button')).toBeDisabled();
   await expect(page.locator('#graph-3d-button')).toBeDisabled();
+  await expect(page.locator('#graph-3d-button')).toHaveAttribute('data-control-state', 'unavailable');
   release();
   await expect(page.locator('#graph-3d-button')).toBeEnabled({ timeout: 15_000 });
   await page.locator('#graph-3d-button').click(); await selectAlpha(page);

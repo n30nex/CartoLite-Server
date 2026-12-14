@@ -24,6 +24,7 @@ test('@terrain Canadian French follows open views without reconnecting or changi
   await expect(page.locator('#routes-button')).toHaveAttribute('aria-label', 'Trajets');
   await expect(page.locator('#layers-close')).toHaveAccessibleName('Fermer les options');
   await expect(graph.locator('#find-button')).toHaveAccessibleName('Trouver');
+  for (const tab of [page, graph]) await expect(tab.locator('#sound-button')).toHaveAttribute('aria-description', 'Muet');
   await expect(graph.locator('select[data-language]')).toHaveValue('fr-CA');
   await page.locator('#layers-close').click();
   await expect(inspector).toContainText('Visual Alpha');
@@ -35,6 +36,7 @@ test('@terrain Canadian French follows open views without reconnecting or changi
   await expect(page.locator('#roads-button')).toHaveAttribute('aria-label', 'Roads');
   await expect(page.locator('#routes-button')).toHaveAttribute('aria-label', 'Routes');
   await expect(page.locator('#find-button')).toHaveAccessibleName('Find a node');
+  for (const tab of [page, graph]) await expect(tab.locator('#sound-button')).toHaveAttribute('aria-description', 'Muted');
   await expect(inspector).toContainText('Last seen');
   for (const tab of [page, graph]) {
     await expect(tab.locator('html')).toHaveAttribute('data-fixture-streams-opened', '1');

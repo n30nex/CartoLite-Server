@@ -1,3 +1,4 @@
+import { confirmControl } from './controlSignals';
 import type { RouteSonifier } from './audio';
 import { SOUND_SCENE_IDS, syncSoundScene } from './soundScenes';
 export function mountSoundPreview(sonifier: RouteSonifier, parent: HTMLElement): void {
@@ -21,12 +22,17 @@ export function mountSoundPreview(sonifier: RouteSonifier, parent: HTMLElement):
   preview.addEventListener('click', async () => { preview.disabled=true; try { await sonifier.preview(); } catch { preview.textContent='Preview unavailable'; } finally { window.setTimeout(()=>{preview.disabled=!sonifier.supported();},700); } });
   const mute=document.createElement('button'); mute.type='button';mute.textContent='Mute';mute.className='control-button quick-mute';
   mute.title = 'Mute immediately (M)'; mute.setAttribute('aria-keyshortcuts', 'M'); mute.disabled = !sonifier.supported();
-  mute.addEventListener('click',()=>{void sonifier.setEnabled(false);});
+  const silence = () => {
+    if (!sonifier.supported()) return;
+    void sonifier.setEnabled(false);
+    confirmControl('Sound muted');
+  };
+  mute.addEventListener('click', silence);
   document.addEventListener('keydown', event => {
     const target = event.target;
     if (event.defaultPrevented || event.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.key.toLowerCase() !== 'm'
       || (target instanceof Element && target.closest('input,textarea,select,[contenteditable]:not([contenteditable="false"])'))) return;
-    event.preventDefault(); void sonifier.setEnabled(false);
+    event.preventDefault(); silence();
   });
   controls.append(preview); parent.append(controls);
   const header = parent.querySelector('header');

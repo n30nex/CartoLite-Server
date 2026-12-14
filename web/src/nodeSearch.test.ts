@@ -1,10 +1,43 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { wireNodeSearch } from './nodeSearch';
+import { mountNodeSearchControl, wireNodeSearch } from './nodeSearch';
 import { searchNodes } from './nodeInspector';
 import type { NodeV2 } from './types';
 
 afterEach(() => document.body.replaceChildren());
+it('moves one working Find control out of the transformed dock with its label and shortcuts', () => {
+  document.body.innerHTML = `<main><section class="controls">
+    <div id="find-control">
+      <button id="find-button" aria-controls="find-panel"><span>Find</span></button>
+      <section id="find-panel" hidden>
+        <header><label for="node-search">Find a node</label><button class="panel-close">×</button></header>
+        <input id="node-search" value="North">
+        <details><summary>Filter nodes</summary></details>
+      </section>
+    </div>
+  </section></main>`;
+  const button = document.querySelector<HTMLButtonElement>('#find-button')!;
+  const input = document.querySelector<HTMLInputElement>('#node-search')!;
+  const panel = document.getElementById('find-panel')!;
+  button.addEventListener('click', () => { panel.hidden = !panel.hidden; });
+  mountNodeSearchControl();
+  mountNodeSearchControl();
+  expect(document.querySelector('main > #find-control > button')).toBe(button);
+  expect(document.querySelectorAll('#find-button kbd[aria-hidden=true]')).toHaveLength(1);
+  expect(panel.querySelector('header input')).toBe(input);
+  expect(input.value).toBe('North');
+  expect(input.labels?.[0]?.textContent).toBe('Find a node');
+  button.click();
+  const filters = panel.querySelector('summary')!;
+  filters.focus();
+  const bubbled = vi.fn();
+  document.querySelector('main')!.addEventListener('keydown', bubbled);
+  filters.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  expect(bubbled).not.toHaveBeenCalled();
+  expect(panel.hidden).toBe(true);
+  expect(document.activeElement).toBe(button);
+});
+
 it('refreshes arriving matches without losing the keyboard subject or replacing unchanged rows', () => {
   document.body.innerHTML = '<input id="query"><div id="results"></div><div id="metrics"></div>';
   const input = document.querySelector<HTMLInputElement>('#query')!, results = document.getElementById('results')!;

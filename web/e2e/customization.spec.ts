@@ -86,6 +86,7 @@ test('Live Follow holds its activity card for ten seconds and pauses when the us
   await page.screenshot({ path: testInfo.outputPath('live-follow-card.png') });
   await page.locator('#follow-pause').click();
   await expect(page.locator('#follow-card')).toHaveAttribute('data-state', 'held');
+  await expect(page.locator('#follow-button')).toHaveAttribute('data-control-state', 'held');
   await emit(page, 3, 'Trace');
   await page.clock.fastForward(11_000);
   await expect(page.locator('#follow-detail')).toHaveText('Advert · 2 confirmed hops');
@@ -100,6 +101,7 @@ test('Live Follow holds its activity card for ten seconds and pauses when the us
     await page.mouse.down();
     await page.mouse.move(1100, 460, { steps: 4 });
     await expect(page.locator('#follow-card')).toHaveAttribute('data-state', 'paused');
+    await expect(page.locator('#follow-button')).toHaveAttribute('data-control-state', 'held');
     await page.mouse.up();
   }
   await page.locator('#find-button').click();
@@ -110,6 +112,7 @@ test('Live Follow holds its activity card for ten seconds and pauses when the us
   await page.locator('#follow-button').click();
   await emit(page, 5, 'Text');
   await expect(page.locator('#follow-card')).toHaveAttribute('data-state', 'following');
+  await expect(page.locator('#follow-button')).toHaveAttribute('data-control-state', 'active');
   await expect(page.locator('.node-inspector')).toBeHidden();
   // A new neighbour is a feed update, not a manual selection or a pause request.
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('fixture-packet', { detail: {
@@ -128,6 +131,7 @@ test('Live Follow holds its activity card for ten seconds and pauses when the us
   await expect(page.locator('#map')).toHaveAttribute('data-follow-feature-count', '0');
   await page.locator('#follow-close').click();
   await expect(page.locator('#follow-card')).toBeHidden();
+  await expect(page.locator('#follow-button')).toHaveAttribute('data-control-state', 'off');
 });
 
 async function fixture(page: Page): Promise<void> {

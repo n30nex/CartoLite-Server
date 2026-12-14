@@ -1,0 +1,55 @@
+/* In-flow disclosures share the parent sheet's scrolling and safe areas. */
+details.control-help {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ink);
+  border-radius: var(--radius-control);
+}
+details.control-help > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  list-style: none;
+  cursor: pointer;
+  padding: 6px 8px;
+  min-height: 32px;
+  font-weight: 600;
+  color: var(--ink-strong);
+  border-radius: inherit;
+}
+.control-help > summary::-webkit-details-marker { display: none; }
+.control-help > summary::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border: solid var(--focus-ring);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.control-help[open] > summary::before { transform: rotate(45deg); }
+details.control-help[open], details.control-help > summary:hover { background: var(--panel-raised); }
+details.control-help > :is(p, small) {
+  display: block;
+  margin: 0;
+  padding: 0 10px 10px;
+  line-height: 1.5;
+  font-size: inherit;
+  color: inherit;
+}
+details.control-help > summary:focus-visible { outline-offset: -2px; }
+:root[data-text-size="large"] details.control-help { font-size: 15px; }
+/* The Terminal recovery editor must remain legible with custom colours. */
+.terminal-settings .control-help {
+  --panel-raised: #10252d;
+  --ink: #d5e6df;
+  --ink-strong: #efffdf;
+  --focus-ring: #79f8c4;
+}
+#follow-ignore .control-help { flex: none; }
+#follow-ignore .control-help > p { display: block; padding-bottom: 8px; }
+@media (pointer: coarse), (max-width: 900px) {
+  details.control-help > summary { min-height: 44px; }
+}

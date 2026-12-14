@@ -161,14 +161,29 @@ test.describe('UI audit', () => {
     await page.setViewportSize({ width: 568, height: 320 });
     await visualFixture(page); await page.goto(path);
     await expect(page.locator('html')).toHaveAttribute('data-fixture-stream', 'ready');
+    if (path !== '/netgraph/') {
+      const credits = page.locator('.maplibregl-ctrl-attrib-inner');
+      const toggle = page.locator('.maplibregl-ctrl-attrib-button');
+      await expect(credits).toBeHidden();
+      await toggle.click();
+      await expect(credits).toBeVisible();
+    }
     await page.locator('#follow-button').click(); await visualPacket(page, 1);
     const card = page.locator('#follow-card'); await expect(card).toContainText('Visual Alpha');
+    if (path !== '/netgraph/') await expect(page.locator('.maplibregl-ctrl-attrib-inner')).toBeHidden();
     for (const large of [false, true]) {
       if (large) {
         await viewTool(page, '#display-button,#display-shortcut');
         await page.getByLabel('Text size', { exact: true }).selectOption('large');
         await page.keyboard.press('Escape');
         await expect(card).toBeVisible();
+      }
+      if (path !== '/netgraph/') {
+        await expect.poll(() => page.locator('.maplibregl-ctrl-attrib-button').evaluate(button => {
+          const box = button.getBoundingClientRect();
+          const follow = document.getElementById('follow-card')!.getBoundingClientRect();
+          return box.left >= follow.right + 4 && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+        })).toBe(true);
       }
       await page.screenshot({ path: info.outputPath(large ? 'follow-short-landscape-large.png' : 'follow-short-landscape.png') });
       const visible = await card.evaluate(card => {
@@ -242,8 +257,16 @@ test.describe('UI audit controls', () => {
       await expect(page.locator('.route-preview')).toHaveCSS('color', colour!);
       await expect(page.locator('.route-preview')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
     }
-    await expect(page.locator('.terminal-basemap-note')).toBeVisible();
+    const note = page.locator('.terminal-basemap-note');
+    const help = page.locator('.display-settings details.control-help[data-help="display"] > summary');
+    await expect(note).toBeHidden();
+    await help.click();
+    await expect(note).toBeVisible();
     await page.screenshot({ path: info.outputPath('terminal-display.png') });
+    await page.keyboard.press('Escape');
+    await expect(note).toBeHidden();
+    await expect(help).toBeFocused();
+    await expect(page.locator('#layers-panel')).toBeVisible();
     await page.goto('/'); await openDisplay(page);
     await expect(page.locator('#basemap-style')).toHaveValue('streets');
     await expect(page.locator('#interface-theme')).toHaveValue('light');
@@ -297,9 +320,12 @@ test.describe('UI audit controls', () => {
     await page.locator('#follow-button').click(); await visualPacket(page, 1);
     await expect(page.locator('#follow-card')).toContainText('Visual Alpha');
     await expect.poll(() => page.evaluate(() => {
-      const summary = document.getElementById('graph-summary')!.getBoundingClientRect(), card = document.getElementById('follow-card')!.getBoundingClientRect(), brand = document.getElementById('topbar')!.getBoundingClientRect();
-      return (summary.bottom <= card.top || summary.right <= card.left || card.right <= summary.left)
-        && (summary.left >= brand.right || summary.top >= brand.bottom || summary.right <= brand.left);
+      const summary = document.getElementById('graph-summary')!.getBoundingClientRect();
+      return ['follow-card', 'topbar', 'find-button'].every(id => {
+        const other = document.getElementById(id)!.getBoundingClientRect();
+        return summary.right <= other.left || other.right <= summary.left
+          || summary.bottom <= other.top || other.bottom <= summary.top;
+      });
     })).toBe(true);
     await page.screenshot({ path: info.outputPath('active-scope-follow.png') });
   });
@@ -314,10 +340,22 @@ test.describe('UI audit controls', () => {
     await page.getByRole('button', { name: 'Preview voice', exact: true }).click(); await expect(page.locator('#sound-state')).toHaveText('Off');
     await page.screenshot({ path: info.outputPath('voice-browsing.png') });
     await page.locator('#sound-toggle').click(); await expect(page.locator('#sound-state')).toHaveText('On');
+    const sound = page.locator('#sound-button');
+    await expect(sound).toHaveAttribute('data-control-state', 'active');
+    const volume = page.locator('#sound-volume');
+    const initialVolume = await volume.inputValue();
+    await volume.fill('0');
+    await expect(sound).toHaveAttribute('data-control-state', 'muted');
+    await expect(sound).toHaveAttribute('aria-description', 'Muted');
+    await expect(page.locator('#sound-panel-state')).toHaveText('Muted');
+    await volume.fill(initialVolume);
+    await expect(sound).toHaveAttribute('data-control-state', 'active');
     await page.getByRole('button', { name: 'Close sound settings' }).click();
     await page.locator('#find-button').click(); await page.locator('#node-search').press('m');
     await expect(page.locator('#sound-state')).toHaveText('On');
     await page.keyboard.press('Escape'); await page.keyboard.press('m');
+    await expect(page.locator('#control-toast')).toHaveText('Sound muted');
+    await expect(sound).toHaveAttribute('data-control-state', 'muted');
     await expect(page.locator('#sound-state')).toHaveText('Off');
     await expect(page.locator('#status-text')).toHaveText('Live');
   });

@@ -217,7 +217,7 @@ test('can disable lingering trails without disabling live packets', async ({ pag
 });
 
 async function sceneFrame(page: Page): Promise<Buffer> {
-  return page.screenshot({style: '.topbar,.controls,.legend,.route-legend,.graph-summary,.graph-focus,.zoom-controls,.node-inspector-sheet,.follow-card,.maplibregl-ctrl-attrib{visibility:hidden!important}'});
+  return page.screenshot({style: '.topbar,.controls,#find-control,.legend,.route-legend,.graph-summary,.graph-focus,.zoom-controls,.node-inspector-sheet,.follow-card,.maplibregl-ctrl-attrib{visibility:hidden!important}'});
 }
 
 async function packetInk(page: Page, light: boolean, before: Buffer): Promise<number> {
