@@ -4,7 +4,7 @@ import { isFrench, t } from './language';
 import { favouriteButton } from './favourites';
 import { trafficNow } from './clock';
 import { isRecentNeighborRoute } from './routeFocus';
-import type { NodeRole, NodeV2, RouteV2 } from './types';
+import type { EndpointV2, NodeRole, NodeV2, RouteV2 } from './types';
 import { normalizePacketKind, type PacketKind } from './trafficVisuals';
 
 export interface NeighborView {
@@ -117,6 +117,25 @@ export function relativeTime(timestamp: number, now = trafficNow()): string {
   if (seconds < 3_600) return `${Math.floor(seconds / 60)}m ago`;
   if (seconds < 86_400) return `${Math.floor(seconds / 3_600)}h ago`;
   return `${Math.floor(seconds / 86_400)}d ago`;
+}
+
+/** Only disambiguate labels within the visible choices. Use the same public
+ * coordinates and precision as the inspector. Never surface internal IDs. */
+export function duplicateLocations(points: readonly EndpointV2[]): Map<string, string> {
+  const locations = new Map<string, string>();
+  const first = new Map<string, EndpointV2>();
+  const locate = (node: EndpointV2) => {
+    if (Number.isFinite(node.lat) && Number.isFinite(node.lng)) {
+      locations.set(node.id, node.lat.toFixed(4) + ', ' + node.lng.toFixed(4));
+    }
+  };
+  for (const point of points) {
+    const key = point.label.trim().toLocaleLowerCase();
+    const other = first.get(key);
+    if (!other) first.set(key, point);
+    else if (other.id !== point.id) { locate(other); locate(point); }
+  }
+  return locations;
 }
 
 export function roleLabel(role: NodeRole): string {

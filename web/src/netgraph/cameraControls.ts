@@ -22,11 +22,13 @@ export function mountGraphCamera(graph: NetgraphRenderer): () => void {
   const sync = () => {
     const enabled = graph.is3D();
     setControlState(button, 'terrain', enabled ? 'active' : 'off');
-    button.setAttribute('aria-pressed', String(enabled)); button.classList.toggle('selected', enabled);
-    panel.hidden = !enabled;
+    if (button.getAttribute('aria-pressed') !== String(enabled) || panel.hidden === enabled) {
+      button.setAttribute('aria-pressed', String(enabled)); button.classList.toggle('selected', enabled);
+      panel.hidden = !enabled;
+    }
     const degrees = graph.tiltDegrees();
-    if (document.activeElement !== tilt) tilt.value = String(degrees);
-    output.value = `${degrees}°`;
+    if (document.activeElement !== tilt && tilt.value !== String(degrees)) tilt.value = String(degrees);
+    if (output.value !== `${degrees}°`) output.value = `${degrees}°`;
   };
   sync(); return sync;
 }

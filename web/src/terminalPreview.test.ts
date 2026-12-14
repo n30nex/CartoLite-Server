@@ -3,6 +3,32 @@ import { expect, it, vi } from 'vitest';
 import { terminalControls } from './terminalControls';
 import { shade, TERMINAL_PRESETS, terminalPreset, type TerminalPreset } from './terminalProfile';
 
+it('announces slider units and prevents incomplete colour codes from changing the saved palette', () => {
+  const apply = vi.fn();
+  const { settings } = terminalControls(terminalPreset('ansi'), apply);
+  const hex = settings.querySelector<HTMLInputElement>('[aria-label="Terminal colour hex"]')!;
+  const hint = settings.querySelector<HTMLElement>('#terminal-hex-help')!;
+  const slider = (name: string) => settings.querySelector<HTMLInputElement>(`input[data-terminal="${name}"]`)!;
+  expect(slider('uiScale').getAttribute('aria-valuetext')).toBe('100%');
+  expect(slider('fontSize').getAttribute('aria-valuetext')).toBe('10px');
+  slider('hue').value='145';
+  slider('hue').dispatchEvent(new Event('input',{bubbles:true}));
+  expect(slider('hue').getAttribute('aria-valuetext')).toBe('145°');
+  apply.mockClear();
+  hex.value = '#12';
+  hex.dispatchEvent(new Event('input',{bubbles:true}));
+  expect(hint.hidden).toBe(false);
+  expect(hex.getAttribute('aria-invalid')).toBe('true');
+  expect(hex.checkValidity()).toBe(false);
+  expect(apply).not.toHaveBeenCalled();
+  hex.value = '#123456';
+  hex.dispatchEvent(new Event('input',{bubbles:true}));
+  expect(hint.hidden).toBe(true);
+  expect(hex.checkValidity()).toBe(true);
+  expect(hex.getAttribute('aria-invalid')).toBe('false');
+  expect(apply).toHaveBeenCalledTimes(1);
+});
+
 it('previews all six phosphors from the real profile and only applies on activation', () => {
   const apply = vi.fn();
   const { settings, sync } = terminalControls(terminalPreset('ansi'), apply);

@@ -33,6 +33,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
   #resources?: Resources;
   #solid?: Resources;
   #solidFailed = false;
+  #detailFailed = false;
   #routes: readonly Feature<LineString>[] = [];
   #hitPaths: HitPath[] = [];
   #vertexCount = 0;
@@ -75,9 +76,15 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
   onAdd(map: MapLibreMap, gl: GL): void {
     this.#map = map;
     this.#gl = gl;
-    this.#resources = this.#program(gl, false);
+    // Hidden history must not force WebKit to compile or synchronously link
+    // the stroke shaders before the first station frame.
     this.#solidFailed = false;
+    this.#detailFailed = false;
+    delete map.getContainer().dataset.routeFallback;
     this.#addListeners(map);
+  }
+  #prepareSolid(gl: GL): void {
+    try { this.#solid = this.#program(gl, true); } catch { this.#solidFailed = true; }
   }
   #program(gl: GL, solid: boolean): Resources {
     const program = createProgram(gl, solid);
@@ -194,7 +201,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
       // there is new geometry to upload. Camera/DEM changes queue a follow-up.
       const matrix = this.#hiddenMatrix;
       this.#hiddenMatrix = undefined;
-      if (matrix && this.#resources && !this.#moving && !this.#map.isMoving()) {
+      if (matrix && !this.#moving && !this.#map.isMoving()) {
         this.#startUpload(matrix, true);
         return;
       }
@@ -244,7 +251,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
   }
 
   async #upload(matrix: readonly number[], outsideRender: boolean): Promise<void> {
-    if (!this.#map || !this.#gl || !this.#resources) return;
+    if (!this.#map || !this.#gl) return;
     const map = this.#map;
     // Only consume refreshes known at the start. A tile arriving during a
     // yielded build still needs a pass over the finished scene.
@@ -404,7 +411,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     });
   }
   render(gl: GL, options: CustomRenderMethodInput): void {
-    if (!this.#resources || !this.#map) return;
+    if (!this.#map || this.#gl !== gl) return;
     if (!this.#visible) {
       this.#hiddenMatrix = this.#map.getTerrain() ? Array.from(options.defaultProjectionData.mainMatrix) : undefined;
       return;
@@ -467,11 +474,24 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     // On a dense solid network, clip old segments once per vertex. The
     // fragment shader just blends colour, avoiding millions of discard,
     // pattern and halo tests. Reuse the exact same geometry and width.
-    const solid = denseOverview && settings.pattern === 'solid';
-    if (solid && !this.#solid && !this.#solidFailed) {
-      try { this.#solid = this.#program(gl, true); } catch { this.#solidFailed = true; }
+    const preferSolid = denseOverview && settings.pattern === 'solid';
+    // Try each program at most once per context. A driver may reject the
+    // detailed shader but still be able to draw the same geometry in solid.
+    if (preferSolid && !this.#solid && !this.#solidFailed) this.#prepareSolid(gl);
+    if (!(preferSolid && this.#solid) && !this.#resources && !this.#detailFailed) {
+      try { this.#resources = this.#program(gl, false); }
+      catch {
+        if (gl.isContextLost()) return;
+        this.#detailFailed = true;
+        if (!this.#solid && !this.#solidFailed) this.#prepareSolid(gl);
+        const container = this.#map.getContainer();
+        container.dataset.routeFallback = this.#solid ? 'solid' : 'unavailable';
+        if (!this.#solid) container.dispatchEvent(new Event('cartolite-route-unavailable'));
+      }
     }
-    const { program, uniforms, attributes } = solid && this.#solid ? this.#solid : this.#resources;
+    const resources = preferSolid && this.#solid ? this.#solid : this.#resources ?? this.#solid;
+    if (!resources) { this.#hitMatrix = undefined; return; }
+    const { program, uniforms, attributes } = resources;
     const depth = gl.isEnabled(gl.DEPTH_TEST);
     const cull = gl.isEnabled(gl.CULL_FACE);
     const depthMask = gl.getParameter(gl.DEPTH_WRITEMASK) as boolean;
@@ -489,7 +509,7 @@ export class HistoricalRouteLayer implements CustomLayerInterface {
     gl.uniformMatrix4fv(uniforms.matrix!, false, this.#hitMatrix);
     gl.uniform2f(uniforms.viewport!, Math.max(1, this.#map.getCanvas().clientWidth), Math.max(1, this.#map.getCanvas().clientHeight));
     gl.uniform1f(uniforms.width!, settings.width * (terminal ? 1.2 : 1));
-    if (!solid || !this.#solid) {
+    if (resources === this.#resources) {
       gl.uniform1f(uniforms.glow!, denseOverview ? 0 : settings.glow * clamp((this.#map.getZoom() - 3) / 7, 0.15, 1));
       gl.uniform1f(uniforms.outline!, denseOverview ? 0 : 1);
       gl.uniform1f(uniforms.simple!, denseOverview ? 1 : 0);

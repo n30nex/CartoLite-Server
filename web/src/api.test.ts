@@ -51,6 +51,34 @@ describe('LiveFeed recovery', () => {
     vi.unstubAllGlobals();
   });
 
+  it('parks a cached page without visibility events and recovers once across duplicate wakeups', async () => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const recover = vi.fn(async () => ({ ...initial, seq: 45 }));
+    const onPacket = vi.fn();
+    const feed = new LiveFeed(initial, handlers({ recover, onPacket }));
+    feed.start();
+    const first = MockEventSource.instances[0]!;
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    expect(first.closed).toBe(true);
+    first.send('packet', observerPacket(8));
+    await feed.resume();
+    expect(recover).not.toHaveBeenCalled();
+    expect(onPacket).not.toHaveBeenCalled();
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    await settle();
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    await settle();
+    expect(recover).toHaveBeenCalledOnce();
+    expect(MockEventSource.instances).toHaveLength(2);
+    expect(MockEventSource.instances[1]?.url).toBe('/api/events?bootId=boot-a&after=45');
+    feed.stop();
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    await settle();
+    expect(recover).toHaveBeenCalledOnce();
+  });
+
   it('suspends background ingestion and coalesces visibility/online recovery', async () => {
     const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     const onPacket = vi.fn();

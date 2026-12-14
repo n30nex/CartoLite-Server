@@ -217,6 +217,10 @@ test('@first-paint uses local role icons and keyless Mapzen relief at street sca
   await page.addInitScript(() => {
     window.addEventListener('cartolite-map-ready', e => {
       const map = (e as CustomEvent).detail.view.map;
+      // Keep station updates pending to exercise a busy source. Street
+      // symbols must still appear without a globally idle frame.
+      const loaded = map.isSourceLoaded.bind(map);
+      map.isSourceLoaded = (id: string) => id === 'nodes' && !map.getLayer('station-roles') ? false : loaded(id);
       Object.assign(window, { icons: () => map.getLayer('station-roles') &&
         map.queryRenderedFeatures({ layers: ['station-roles'] }).length > 0 &&
         ['repeater','companion','room_server','sensor'].every(role => map.hasImage('station-' + role)) });

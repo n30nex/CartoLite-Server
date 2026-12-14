@@ -39,6 +39,8 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
   const status = document.createElement('div'); status.id = 'terminal-status';
   status.innerHTML = '<strong>CARTOLITE BBS</strong><span class="terminal-coordinates"></span><span class="terminal-scope"></span>';
   host.after(status);
+  const coordinates = status.querySelector('.terminal-coordinates')!;
+  const traffic = status.querySelector('.terminal-scope')!;
   const notice = document.createElement('div'); notice.className = 'terminal-notice glass'; notice.hidden = true;
   notice.innerHTML = '<span>Terminal graphics paused. The map and live traffic are still available.</span><button type="button">Retry Terminal</button>';
   host.after(notice);
@@ -60,11 +62,15 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
   allReset.addEventListener('click',resetTerminal);
   const font = (size: number) => `${preferences.weight} ${size}px ${TERMINAL_FONTS[preferences.font].family}`;
   const packetColours = () => ({2:preferences.colours.core,3:preferences.colours.other,4:preferences.colours.advert,5:preferences.colours.trace,6:preferences.colours.text,7:preferences.colours.ack,8:preferences.colours.control});
+  let liveColours = packetColours();
+  let packets: ReturnType<typeof characterCells> | undefined;
   let loadedFont = '';
   let grid: { width: number; height: number; size: number; cw: number; ch: number } | undefined;
   let palette = new Float32Array(0);
   const sync = () => {
     grid = undefined;
+    liveColours = packetColours();
+    packets = undefined;
     root.dataset.terminalPalette = preferences.palette;
     root.dataset.terminalTraffic = preferences.traffic;
     root.dataset.terminalFont = preferences.font;
@@ -146,34 +152,38 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
     read.globalCompositeOperation = 'copy';
     read.imageSmoothingEnabled = false;
     read.drawImage(source, 0, 0, sample.width, sample.height);
-    const colours=packetColours();
-    const cells = characterCells(read.getImageData(0, 0, sample.width, sample.height), preferences.glyphs === 'ascii', colours);
+    const colours=liveColours;
+    const cells = characterCells(read.getImageData(0, 0, sample.width, sample.height), preferences.glyphs === 'ascii', colours, packets);
+    packets = cells;
     ctx.font = font(size);
     ctx.textBaseline = 'top';
     const glow = prefersReducedMotion() ? 0 : preferences.liveGlow * effectStrength() * (source.dataset.qualityMode === 'low' ? 2 : source.dataset.qualityMode === 'balanced' ? 4 : 6);
     ctx.lineWidth=.5;
     // Batch colour/brightness runs. Bound decorative work before reducing cores.
-    let visible = 0, blooms=0;
-    for (let y = 0; y < cells.rows; y++) for (let x = 0; x < cells.columns;) {
-      const start = x, color = cells.colors[y * cells.columns + x]!, energy=cells.energy[y*cells.columns+x]!;
-      let text = '';
-      do { text += cells.glyphs[y * cells.columns + x]!; x++; } while (x < cells.columns && cells.colors[y * cells.columns + x] === color && cells.energy[y*cells.columns+x] === energy);
-      if (!color) continue;
+    let blooms=0;
+    for (let i=0; i<cells.lit.length;) {
+      const first = cells.lit[i++]!, start = first % cells.columns, y = Math.floor(first / cells.columns);
+      const color = cells.colors[first]!, energy = cells.energy[first]!;
+      let text = cells.glyphs[first]!, end = first + 1;
+      while (cells.lit[i] === end && end % cells.columns && cells.colors[end] === color && cells.energy[end] === energy) {
+        text += cells.glyphs[end++]!;
+        i++;
+      }
       ctx.globalAlpha=Math.min(1,energy/255*1.35);
       ctx.fillStyle=ctx.strokeStyle=ctx.shadowColor=colours[color as keyof typeof colours]??preferences.colours.core;
       ctx.shadowBlur=blooms++<120 ? glow : 0;
       // A console font may fall back for Braille. Keep its glyphs inside the
       // same geographic cells instead of letting the fallback widen the trail.
-      ctx.strokeText(text,start*cw,y*ch,(x-start)*cw); ctx.fillText(text,start*cw,y*ch,(x-start)*cw); visible+=x-start;
+      ctx.strokeText(text,start*cw,y*ch,(end-first)*cw); ctx.fillText(text,start*cw,y*ch,(end-first)*cw);
     }
     ctx.shadowBlur=0; ctx.fillStyle=preferences.colours.core;
-    for(let i=0;i<cells.hot.length;i++) if(cells.hot[i]!==' ') {
+    for(const i of cells.lit) if(cells.hot[i]!==' ') {
       ctx.globalAlpha=cells.energy[i]!/255;
       ctx.fillText(cells.hot[i]!,i%cells.columns*cw,Math.floor(i/cells.columns)*ch,cw);
     }
     ctx.globalAlpha=1;
     target.dataset.glow=String(glow);
-    target.dataset.cells = String(visible); target.dataset.columns = String(cells.columns);
+    target.dataset.cells = String(cells.lit.length); target.dataset.columns = String(cells.columns);
     target.dataset.glyphs = preferences.glyphs;
   }
 
@@ -191,17 +201,16 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
     for (const feature of features) {
       if (feature.geometry.type !== 'Point') continue;
       const p = feature.properties, node = feature.layer.id === 'nodes' || feature.layer.id === 'station-single', cluster = feature.layer.id === 'clusters';
-      context.font = font(size);
-      const text = cluster ? `[${p.point_count_abbreviated ?? p.point_count}]` : node ? (p.id === selected ? '@' : (ROLES[String(p.role)] ?? '?')) : String(p.label ?? p.name_en ?? p['name:en'] ?? p.name ?? '');
+      const text = cluster ? `[${p.point_count ?? p.point_count_abbreviated}]` : node ? (p.id === selected ? '@' : (ROLES[String(p.role)] ?? '?')) : String(p.label ?? p.name_en ?? p['name:en'] ?? p.name ?? '');
       if (!text) continue;
       const coordinate = feature.geometry.coordinates;
       const point = map.project([coordinate[0]!, coordinate[1]!]);
       // Keep markers on the true hit target. Labels use measured Unicode widths,
       // independent of geographic grid size, so emoji and large screens fit.
-      const w = context.measureText(text).width;
       const key = `${feature.layer.id}:${text}:${Math.round(point.x)}:${Math.round(point.y)}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      const w = context.measureText(text).width;
       const nodeLabel = feature.layer.id === 'node-labels', centered = Math.max(2,Math.min(width-w-2,point.x-w/2));
       const positions = nodeLabel ? [[point.x+cw*2.25,point.y-ch/2],[centered,point.y+ch*1.5],[centered,point.y-ch*2.5]] : [[point.x-w/2,point.y-ch/2]];
       for (const [x=0,y=0] of positions) {
@@ -251,11 +260,13 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
       canvas.dataset.glyphs = preferences.glyphs;
       canvas.dataset.workMs = String(Math.round(performance.now() - started));
       const center = map.getCenter();
-      status.querySelector('.terminal-coordinates')!.textContent = `${center.lat.toFixed(2)}, ${center.lng.toFixed(2)}  Z:${map.getZoom().toFixed(1)}`;
+      const position = `${center.lat.toFixed(2)}, ${center.lng.toFixed(2)}  Z:${map.getZoom().toFixed(1)}`;
+      if (coordinates.textContent !== position) coordinates.textContent = position;
       const routes=document.querySelector('#routes-button')?.getAttribute('aria-pressed')==='true';
       const live=document.querySelector('#live-packets-button')?.getAttribute('aria-pressed')==='true';
       const window=document.querySelector<HTMLSelectElement>('#route-window')?.selectedOptions[0]?.textContent??'';
-      status.querySelector('.terminal-scope')!.textContent=routes?`Links ${window}${live?'':' · live off'}`:live?'Live only':'Traffic hidden';
+      const scope = routes ? `Links ${window}${live ? '' : ' · live off'}` : live ? 'Live only' : 'Traffic hidden';
+      if (traffic.textContent !== scope) traffic.textContent = scope;
     } catch { fail(); }
   }
   function schedule() {
@@ -283,7 +294,7 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
     // Public layer ordering includes custom layers and avoids serializing all
     // retained GeoJSON just to inspect a few layer IDs and types.
     const layers = ids.map(id => map.getLayer(id)!);
-    labelLayers = layers.filter(layer => layer.type === 'symbol' || layer.id === 'station-single' || layer.id === 'nodes' || layer.id === 'clusters').map(layer => layer.id);
+    labelLayers = layers.filter(layer => (layer.type === 'symbol' && layer.id !== 'cluster-count') || layer.id === 'station-single' || layer.id === 'nodes' || layer.id === 'clusters').map(layer => layer.id);
     for (const layer of layers) {
       if (layer.type === 'symbol') {
         setPaint(layer.id, 'text-opacity', 0);
@@ -331,7 +342,13 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
   map.on('webglcontextrestored', restored);
   document.addEventListener('visibilitychange', visibility);
   animator.setFrameSink(source => {
-    if (!source) { fx.clearRect(0, 0, effects.width, effects.height); return; }
+    if (!source) {
+      fx.clearRect(0, 0, effects.width, effects.height);
+      effects.dataset.cells = '0';
+      packets = undefined;
+      lastPacket = 0;
+      return;
+    }
     if (failed || document.hidden) return;
     const now = performance.now();
     if (now - lastPacket < 40 && (source.dataset.activeCount !== '0' || source.dataset.residueCount !== '0')) return;

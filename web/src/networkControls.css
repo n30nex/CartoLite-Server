@@ -148,7 +148,11 @@ html:root[data-mobile-dock="true"] .find-panel .node-search-results:not(:empty) 
 .node-inspector > header:has(.node-follow-ignore) > div { flex:1; }
 #follow-ignore {
   box-sizing:border-box; width:min(370px,calc(100vw - 24px)); padding:14px; margin:auto;
-  max-height:calc(100vh - 32px); max-height:calc(100dvh - 32px - env(safe-area-inset-bottom));
+  max-height:calc(100vh - 32px);
+  top:env(safe-area-inset-top);
+  bottom:calc(var(--keyboard-offset,0px) + env(safe-area-inset-bottom));
+  max-height:calc(var(--available-height,100dvh) - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow:auto;
   color:var(--ink); background:var(--panel-solid); border:1px solid var(--panel-border);
   border-radius:var(--radius-panel); box-shadow:var(--panel-shadow); font:14px/1.4 var(--font-ui);
   overscroll-behavior:contain;
@@ -175,5 +179,5 @@ html:root[data-mobile-dock="true"] .find-panel .node-search-results:not(:empty) 
 :root[data-text-size="large"] #follow-ignore { font-size:16px; }
 @media(max-height:420px) {
   #follow-ignore[open] { padding:8px; gap:5px; }
-  #follow-ignore p { display:none; }
+  #follow-ignore .ignore-list { min-height:56px; }
 }

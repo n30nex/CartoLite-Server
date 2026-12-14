@@ -210,6 +210,13 @@ test('long session background tabs close their feed and refresh once on return',
     });
     await expect(page.locator('#status')).toHaveAttribute('data-state', 'active');
     await expect.poll(() => snapshots).toBe(before + 1);
+    // WebKit can finish the visibility recovery before pageshow runs.
+    // A late event must not tear down the replacement stream.
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+    await page.waitForTimeout(250);
+    expect(snapshots).toBe(before + 1);
+    expect(await page.evaluate(() => (window as any).__closedFeeds)).toBe(1);
+    await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-active', '1');
     page.off('request', countSnapshot);
   }
 });

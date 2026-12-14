@@ -193,3 +193,41 @@ test('graph controls wait for the initial snapshot before accepting interaction'
   await page.locator('#graph-3d-button').click(); await selectAlpha(page);
   await expect(page.locator('#netgraph-stage')).toHaveAttribute('data-view-mode', '3d');
 });
+
+
+test('Netgraph hover leaves topology cached and dismisses on exit @regions', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'pointer hover');
+  const state = await fixture(page);
+  state.nodes.splice(2);
+  state.routes.splice(1);
+  state.nodes[1]!.lat = state.nodes[0]!.lat + .001;
+  state.nodes[1]!.lng = state.nodes[0]!.lng + .001;
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/netgraph/');
+  const stage = page.locator('#netgraph-stage');
+  await expect(stage).toHaveAttribute('data-connected-nodes', '2');
+  await selectAlpha(page);
+  await expect(stage).toHaveAttribute('data-render-state', 'idle');
+  const paints = await stage.evaluate(async element => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#graph-canvas')!;
+    const context = canvas.getContext('2d')!;
+    const clear = context.clearRect.bind(context);
+    let count = 0;
+    context.clearRect = (...args) => { count++; clear(...args); };
+    try {
+      const [x, y] = element.getAttribute('data-selected-node-screen')!.split(',').map(Number);
+      const rect = element.getBoundingClientRect();
+      element.dispatchEvent(new PointerEvent('pointermove', { pointerType: 'mouse', clientX: rect.left + x!, clientY: rect.top + y! }));
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      return count;
+    } finally {
+      context.clearRect = clear;
+    }
+  });
+  await expect(page.locator('#tooltip')).toContainText('Visual Alpha');
+  expect(paints).toBe(0);
+  await stage.dispatchEvent('pointerleave');
+  await expect(page.locator('#tooltip')).toBeHidden();
+  await expect(stage).not.toHaveClass(/node-hover/);
+  await expect(stage).toHaveAttribute('data-selected-node-id', 'visual-a');
+});

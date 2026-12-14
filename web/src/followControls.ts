@@ -2,7 +2,7 @@ import { IGNORE_LIMIT, clearIgnored, toggleIgnored, watchIgnored } from './follo
 import { controlHelp } from './controlHelp';
 import { LANGUAGE_EVENT, t } from './language';
 import { followEndpoints } from './liveFollow';
-import { roleLabel, searchNodes } from './nodeInspector';
+import { duplicateLocations, roleLabel, searchNodes } from './nodeInspector';
 import type { EndpointV2, NodeV2, PacketView } from './types';
 
 export function mountFollowIgnore(
@@ -22,7 +22,7 @@ export function mountFollowIgnore(
     <input type="search" autocomplete="off" maxlength="80">
     <div class="ignore-list"></div><footer><output></output><button type="button"></button></footer>`;
   document.body.append(dialog);
-  const close = dialog.querySelector('header button')!;
+  const close = dialog.querySelector<HTMLButtonElement>('header button')!;
   const clear = dialog.querySelector<HTMLButtonElement>('footer button')!;
   const input = dialog.querySelector('input')!;
   const note = document.createElement('p');
@@ -45,7 +45,11 @@ export function mountFollowIgnore(
     dialog.querySelector('output')!.value = t('Ignored nodes') + ' · ' + ids.size + '/' + IGNORE_LIMIT;
     input.placeholder = t('Search public labels');
     input.setAttribute('aria-label', input.placeholder);
-    const focus = list.contains(document.activeElement) ? [...list.querySelectorAll('button')].indexOf(document.activeElement as HTMLButtonElement) : -1;
+    const focusID = list.contains(document.activeElement) ? (document.activeElement as HTMLButtonElement).dataset.nodeId : undefined;
+    const matches = input.value.trim() ? searchNodes(nodes(), input.value, 12).map(match => match.node) : null;
+    const known = new Map<string, NodeV2>();
+    if (!matches && ids.size) for (const node of nodes()) if (ids.has(node.id)) known.set(node.id, node);
+    const locations = duplicateLocations(matches ?? [...subjects, ...known.values()]);
     const fragment = document.createDocumentFragment();
     const seen = new Set<string>();
     const row = (id: string, label: string, role?: string) => {
@@ -53,9 +57,15 @@ export function mountFollowIgnore(
       seen.add(id);
       const item = document.createElement('div');
       const name = document.createElement('span');
-      name.textContent = (label || t('Unavailable node')) + (role ? ' · ' + role : '');
+      const station = document.createElement('bdi');
+      station.textContent = label || t('Unavailable node');
+      name.append(station);
+      if (role) name.append(' · ' + role);
+      const location = locations.get(id);
+      if (location) name.append(' · ' + location);
       const button = document.createElement('button');
       button.type = 'button';
+      button.dataset.nodeId = id;
       button.textContent = t(ids.has(id) ? 'Allow' : 'Ignore');
       button.setAttribute('aria-label', button.textContent + ' · ' + name.textContent);
       button.disabled = !ids.has(id) && ids.size >= IGNORE_LIMIT;
@@ -68,16 +78,14 @@ export function mountFollowIgnore(
       title.textContent = t(label);
       fragment.append(title);
     };
-    if (input.value.trim()) {
-      for (const { node } of searchNodes(nodes(), input.value, 12)) row(node.id, node.label, roleLabel(node.role));
+    if (matches) {
+      for (const node of matches) row(node.id, node.label, roleLabel(node.role));
       if (!seen.size) heading('No matching nodes');
     } else {
       if (subjects.length) heading('Current activity');
       for (const point of subjects) row(point.id, point.label);
       if ([...ids].some(id => !seen.has(id))) {
         heading('Ignored nodes');
-        const known = new Map<string, NodeV2>();
-        for (const node of nodes()) if (ids.has(node.id)) known.set(node.id, node);
         for (const id of ids) {
           const node = known.get(id);
           row(id, node?.label ?? '', node && roleLabel(node.role));
@@ -85,9 +93,12 @@ export function mountFollowIgnore(
       }
     }
     list.replaceChildren(fragment);
-    if (focus >= 0) {
-      const buttons = list.querySelectorAll('button');
-      (buttons[Math.min(focus, buttons.length - 1)] ?? input).focus({ preventScroll: true });
+    // Another tab can remove or reorder entries. Never redirect Enter to a
+    // different station just because it now occupies the same row.
+    if (focusID) {
+      const same = [...list.querySelectorAll('button')].find(button => button.dataset.nodeId === focusID);
+      if (same && !same.disabled) same.focus();
+      else close.focus();
     }
   }
 
@@ -97,6 +108,7 @@ export function mountFollowIgnore(
     help.open = false;
     input.value = '';
     dialog.showModal();
+    dialog.scrollTop = 0;
     render();
     list.scrollTop = 0;
   });

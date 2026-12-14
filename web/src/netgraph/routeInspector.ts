@@ -4,6 +4,17 @@ import { normalizePacketKind } from '../trafficVisuals';
 import { endpointDistanceKM } from '../linkProfile';
 export { endpointDistanceKM } from '../linkProfile';
 import type { NodeV2, RouteV2 } from '../types';
+import type { MapChanges } from '../state';
+
+// Keep focused controls and the elevation profile mounted through unrelated
+// feed updates. A link can expire even on a patch to a different route.
+export function routeInspectorChanged(ids: readonly string[], changes: MapChanges, visible: (id: string) => RouteV2 | undefined): boolean {
+  return !!changes.reset || ids.some(id => {
+    const route = visible(id);
+    return !route || !!changes.routes?.some(other => other.id === id) ||
+      !!changes.nodes?.some(node => node.id === route.fromId || node.id === route.toId);
+  });
+}
 
 export function createRouteInspector(document: Document, routes: readonly RouteV2[], nodes: ReadonlyMap<string, NodeV2>, options: {
   window: string; onClose(): void; onSelectRoute(id: string): void; onSelectNode(id: string): void;
