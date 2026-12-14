@@ -19,6 +19,12 @@ export async function loadBasemapConfiguration(): Promise<void> {
   basemap = value.basemap.provider === 'carto' ? { provider: 'carto', cartoBrowserKey: key } : { provider: 'openfreemap' };
 }
 
+// The control and vector source must use the same public credit string so
+// MapLibre can deduplicate it when the first tile metadata arrives.
+export function basemapAttribution(carto = basemap.provider === 'carto'): string {
+  return carto ? '&copy; OpenStreetMap contributors &copy; CARTO' : '<a href="https://openfreemap.org">OpenFreeMap</a> <a href="https://openmaptiles.org">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+}
+
 export function cartoVectorStyle(apiKey?: string, style: BasemapStyle = 'dark'): StyleSpecification {
   const carto = apiKey !== undefined || basemap.provider === 'carto';
   const key = apiKey ?? basemap.cartoBrowserKey ?? '';
@@ -32,7 +38,7 @@ export function cartoVectorStyle(apiKey?: string, style: BasemapStyle = 'dark'):
       carto: {
         type: 'vector',
         url: carto ? withKey(CARTO_VECTOR_TILEJSON, key) : OPENFREEMAP_TILEJSON,
-        attribution: carto ? '&copy; OpenStreetMap contributors &copy; CARTO' : '<a href="https://openfreemap.org">OpenFreeMap</a> <a href="https://openmaptiles.org">&copy; OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+        attribution: basemapAttribution(carto)
       }
     },
     layers: [

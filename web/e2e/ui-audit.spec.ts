@@ -216,6 +216,8 @@ test.describe('UI audit', () => {
     if (path !== '/netgraph/') {
       const credits = page.locator('.maplibregl-ctrl-attrib-inner');
       const toggle = page.locator('.maplibregl-ctrl-attrib-button');
+      await expect(toggle).toBeVisible();
+      await expect(credits).toContainText('OpenFreeMap');
       await expect(credits).toBeHidden();
       await toggle.click();
       await expect(credits).toBeVisible();

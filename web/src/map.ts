@@ -22,7 +22,7 @@ import type {
   Point
 } from 'geojson';
 import { colorWithAlpha as alphaColor } from './trafficVisuals';
-import { basemapFontStack, basemapProvider, cartoVectorRequestURL, cartoVectorStyle } from './basemap';
+import { basemapAttribution, basemapFontStack, basemapProvider, cartoVectorRequestURL, cartoVectorStyle } from './basemap';
 import { longitudeDelta } from './worldGeometry';
 import { DEFAULT_UI_PREFERENCES, viewClass, type SavedView, type UiPreferences } from './preferences';
 import { FOLLOW_DWELL_MS, followEndpoints } from './liveFollow';
@@ -328,7 +328,11 @@ export class LiveMap {
     this.#setTerrainGestures(false);
     this.container.dataset.routeRenderer = 'maplibre-webgl';
     this.#updateRouteRepresentation();
-    this.map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
+    // Start with credits even before TileJSON resolves. An initially empty
+    // disclosure auto-expands on the first source update and flips early taps.
+    this.map.addControl(new maplibregl.AttributionControl({
+      compact: true, customAttribution: basemapAttribution(),
+    }), 'bottom-right');
     const credits = this.container.querySelector<HTMLElement>('.maplibregl-ctrl-attrib')!;
     // The first style load can reset MapLibre's compact disclosure after a
     // visitor has already toggled it. Keep its native details state, class
