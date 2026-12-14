@@ -191,32 +191,39 @@ export function mountScopeControls(view: LiveMap): void {
 
 export function scopeInspector(doc: Document, node: NodeScopes | undefined, snapshot: ScopeSnapshot | undefined, settings: ScopeSettings): HTMLDetailsElement {
   const root=element(doc,'details'); root.className='scope-inspector';
-  root.append(element(doc,'summary',`Repeater scopes · ${settings.hours}h`));
   const index=scopeWindowIndex(settings.hours);
   const total=node?.scopes.reduce((sum,e)=>sum+e.repeats[index]!,0) ?? 0;
+  const summary = element(doc, 'summary', `${t('Repeater scopes')} · ${settings.hours}h`);
+  if (total) {
+    const count = element(doc, 'span', total.toLocaleString());
+    count.title = count.textContent + ' ' + t(total === 1 ? 'repeat report' : 'repeat reports');
+    summary.setAttribute('aria-label', summary.textContent + ' · ' + count.title);
+    summary.append(count);
+  }
+  root.append(summary);
   const now=Math.max(snapshot?.serverTime ?? 0,trafficNow());
-  const age=(at?: number): string=>at ? relativeTime(at,now) : 'age unknown';
+  const age=(at?: number): string=>at ? relativeTime(at,now) : t('age unknown');
   const list=element(doc,'div'); list.className='scope-evidence'; root.append(list);
-  if (!total) list.append(element(doc,'p','No observed repeats in this window. Missing evidence does not mean disabled.'));
+  if (!total) list.append(element(doc,'p',t('No observed repeats in this window. Missing evidence does not mean disabled.')));
   for (const e of node?.scopes ?? []) {
     const repeats=e.repeats[index]!; const heard=e.heard[index]!;
     if (!repeats && !heard) continue;
     const row=element(doc,'div'); row.className='scope-evidence-row';
-    row.append(element(doc,'strong',scopeLabel(e.name)),element(doc,'span',`${repeats.toLocaleString()} repeat reports${total ? ` · ${Math.round(repeats/total*100)}%` : ''}${heard ? ` · receiver heard ${heard}` : ''}`));
+    row.append(element(doc,'strong',scopeLabel(e.name)),element(doc,'span',`${repeats.toLocaleString()} ${t('repeat reports')}${total ? ` · ${Math.round(repeats/total*100)}%` : ''}${heard ? ` · ${t('receiver heard')} ${heard}` : ''}`));
     if (repeats) {
-      const meter=element(doc,'meter'); meter.style.setProperty('--scope-meter-color',scopeColor(e.name,doc.documentElement.dataset.theme==='light')); meter.min=0; meter.max=Math.max(1,total); meter.value=repeats; meter.setAttribute('aria-label',`${scopeLabel(e.name)} share of repeat reports`); row.append(meter);
-      row.append(element(doc,'small',`First ${age(e.first)}, latest ${age(e.last)} within retained 24h evidence.`));
+      const meter=element(doc,'meter'); meter.style.setProperty('--scope-meter-color',scopeColor(e.name,doc.documentElement.dataset.theme==='light')); meter.min=0; meter.max=Math.max(1,total); meter.value=repeats; meter.setAttribute('aria-label',`${scopeLabel(e.name)} ${t('share of repeat reports')}`); row.append(meter);
+      row.append(element(doc,'small',`${t('First')} ${age(e.first)}, ${t('latest')} ${age(e.last)} ${t('within retained 24h evidence.')}`));
     }
     list.append(row);
   }
   const sourceNames: Record<string,string>={'mqtt-self':'MQTT self report','mqtt-neighbor':'MQTT neighbour report','mqtt-status':'MQTT status report','meshmapper-reported':'MeshMapper observer report','meshmapper-uploaded':'MeshMapper uploaded report','meshmapper-default':'MeshMapper default'};
   for (const report of node?.reports ?? []) {
     const row=element(doc,'div'); row.className='scope-evidence-row'; row.append(element(doc,'strong',`${sourceNames[report.source]} · ${age(report.at)}`));
-    if (report.list) row.append(element(doc,'span',report.entries.length ? report.entries.map(e=>`${scopeConfigLabel(e.name)} (${age(e.at)})`).join(', ') : 'Explicitly reported empty list.'));
+    if (report.list) row.append(element(doc,'span',report.entries.length ? report.entries.map(e=>`${scopeConfigLabel(e.name)} (${age(e.at)})`).join(', ') : t('Explicitly reported empty list.')));
     if (report.defaultState) row.append(element(doc,'span',`Default${report.defaultSource ? ` from ${report.defaultSource}` : ''}: ${report.defaultState==='named' ? scopeConfigLabel(report.default!) : report.defaultState==='none' ? 'none' : 'name unresolved'}.`));
     list.append(row);
   }
-  if (!node?.reports.length) list.append(element(doc,'small','No explicit scope configuration report available.'));
-  list.append(element(doc,'small','Reports can include multiple observers of the same transmission. Configuration and receiver-heard evidence do not vote on node color.'));
+  if (!node?.reports.length) list.append(element(doc,'small',t('No explicit scope configuration report available.')));
+  list.append(element(doc,'small',t('Reports can include multiple observers of the same transmission. Configuration and receiver-heard evidence do not vote on node color.')));
   return root;
 }

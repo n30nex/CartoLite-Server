@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { buildNodeInspectorModel, createNodeInspectorContent, observationTotal, searchNodes } from './nodeInspector';
+import { replaceInspector } from './selection';
 import type { NodeV2, RouteV2 } from './types';
 
 const now = 1_700_000_000_000;
@@ -29,6 +30,51 @@ describe('node inspector model', () => {
     const recent = { ...route('ab-2', 'b', 'a', now - 1_000, 3), lastKind: 'ACK' as const };
     const model = buildNodeInspectorModel('a', nodes, [old, recent], now, 60_000);
     expect(model?.neighbors[0]).toMatchObject({ id: 'b', packetCount: 7, lastKind: 'ACK' });
+  });
+
+  it('preserves disclosure and profile focus across updates with duplicate neighbour labels', () => {
+    const host = document.createElement('aside');
+    document.body.append(host);
+    const profile = vi.fn();
+    const nodes = new Map([
+      ['a', node('a', 'Anchor', now - 120_000)], ['b', node('b', 'Same')], ['c', node('c', 'Same')],
+    ]);
+    function refresh(reverse: boolean) {
+      const model = buildNodeInspectorModel('a', nodes, [
+        route('ab', 'a', 'b', now - (reverse ? 0 : 1_000)),
+        route('ac', 'a', 'c', now - (reverse ? 1_000 : 0)),
+      ], now, 60_000)!;
+      replaceInspector(host, createNodeInspectorContent(document, model, {
+        now, mobile: true, onSelectNeighbor: vi.fn(), onProfile: profile,
+      }));
+    }
+    try {
+      refresh(false);
+      expect(host.querySelector('time')!.dateTime).toBe(new Date(now - 120_000).toISOString());
+      expect(host.querySelector('time')!.textContent).toBe('2m ago');
+      expect(host.querySelectorAll('[data-kind="Trace"]')).toHaveLength(2);
+      const help = () => host.querySelector<HTMLDetailsElement>('details.inspector-window-note')!;
+      expect(help().open).toBe(false);
+      help().open = true;
+      help().querySelector('summary')!.focus();
+      refresh(true);
+      expect(help().open).toBe(true);
+      expect(document.activeElement).toBe(help().querySelector('summary'));
+      const parentEscape = vi.fn();
+      host.addEventListener('keydown', parentEscape);
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      expect(help().open).toBe(false);
+      expect(parentEscape).not.toHaveBeenCalled();
+      const action = () => host.querySelector<HTMLButtonElement>('[data-connection-to="c"]')!;
+      action().focus();
+      refresh(false);
+      expect(document.activeElement).toBe(action());
+      expect(profile).not.toHaveBeenCalled();
+      action().click();
+      expect(profile).toHaveBeenCalledWith('c');
+    } finally {
+      host.remove();
+    }
   });
 
   it('renders untrusted labels as text and selects neighbours', () => {

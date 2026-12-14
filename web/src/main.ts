@@ -35,6 +35,8 @@ import {
   DEFAULT_UI_PREFERENCES,
   type BasemapStyle,
   type InterfaceTheme,
+  layerChanges,
+  type LayerKey,
   loadSavedView,
   loadUiPreferences,
   saveUiPreferences,
@@ -108,7 +110,7 @@ const followProgress = required<HTMLProgressElement>('follow-progress');
 const followPause = required<HTMLButtonElement>('follow-pause');
 
 initializeDisplay();
-let uiPreferences: UiPreferences = { ...loadUiPreferences(browserStorage()), basemap: displayPreferences().basemap, theme: displayPreferences().theme, routeOpacity: displayPreferences().opacity };
+let uiPreferences: UiPreferences = { ...loadUiPreferences(browserStorage(), { migrateLegacyTerrain: true }), basemap: displayPreferences().basemap, theme: displayPreferences().theme, routeOpacity: displayPreferences().opacity };
 mountDisplayControls(required<HTMLElement>('map-appearance-content'));
 const terminalNote = document.createElement('p'); terminalNote.className = 'display-note terminal-basemap-note';
 terminalNote.textContent = 'Terminal uses its own phosphor palette and characters. Map style and interface theme stay saved for the other views.';
@@ -135,8 +137,7 @@ applyAppearanceChrome();
 legendToggle.addEventListener('click', () => {
   closeSoundPanel(); closeFindPanel(); setLayersOpen(false);
   legendExpanded = !legendExpanded;
-  uiPreferences = { ...uiPreferences, legendExpanded };
-  saveUiPreferences(browserStorage(), uiPreferences);
+  persistUiPreference({ legendExpanded });
   legend.dataset.collapsed = String(!legendExpanded);
   legendToggle.setAttribute('aria-expanded', String(legendExpanded));
   legendToggle.setAttribute('aria-label', t(legendExpanded ? 'Hide map legend' : 'Show map legend'));
@@ -242,32 +243,21 @@ async function start(): Promise<void> {
       soundState.textContent = t('Unavailable');
       soundPanelState.textContent = t('Unavailable');
     }
-    wireLayerToggle(routesButton, uiPreferences.routes, 'routes', (visible) => {
-      liveMap.setRoutesVisible(visible);
-      routeLegend.hidden = !visible;
-      persistUiPreference({ routes: visible });
-    });
-    wireLayerToggle(heatmapButton, uiPreferences.heatmap, 'heatmap', (visible) => {
-      liveMap.setHeatmapVisible(visible);
-      persistUiPreference({ heatmap: visible });
-    });
-    wireLayerToggle(clustersButton, uiPreferences.clusters, 'clusters', (visible) => {
-      liveMap.setClustersVisible(visible);
-      persistUiPreference({ clusters: visible });
-    });
-    wireLayerToggle(hillshadeButton, uiPreferences.hillshade, 'topography', (visible) => {
-      liveMap.setHillshadeVisible(visible);
-      persistUiPreference({ hillshade: visible });
-    });
-    wireLayerToggle(buildingsButton, uiPreferences.buildings, 'buildings', (visible) => {
-      liveMap.setBuildingsVisible(visible);
-      persistUiPreference({ buildings: visible });
-    });
-    wireLayerToggle(terrainButton, uiPreferences.terrain3D, '3D terrain', (visible) => {
-      if (visible && !uiPreferences.hillshade) hillshadeButton.click();
-      if (visible && !uiPreferences.buildings) buildingsButton.click();
+    const syncLayers = [
+      wireLayerToggle(routesButton, 'routes', 'routes', visible => {
+        liveMap.setRoutesVisible(visible);
+        routeLegend.hidden = !visible;
+      }),
+      wireLayerToggle(heatmapButton, 'heatmap', 'heatmap', visible => liveMap.setHeatmapVisible(visible)),
+      wireLayerToggle(clustersButton, 'clusters', 'clusters', visible => liveMap.setClustersVisible(visible)),
+      wireLayerToggle(hillshadeButton, 'hillshade', 'topography', visible => liveMap.setHillshadeVisible(visible)),
+      wireLayerToggle(buildingsButton, 'buildings', 'buildings', visible => liveMap.setBuildingsVisible(visible)),
+    ];
+    wireLayerToggle(terrainButton, 'terrain3D', '3D terrain', (visible, local) => {
+      // Entering 3D turns these on. Restoring a session respects subsequent edits.
+      if (local && visible && !uiPreferences.hillshade) hillshadeButton.click();
+      if (local && visible && !uiPreferences.buildings) buildingsButton.click();
       liveMap.setTerrain3D(visible);
-      persistUiPreference({ terrain3D: visible });
     }, required<HTMLButtonElement>('terrain-shortcut'));
     const applyAppearance = (): void => {
       applyAppearanceChrome();
@@ -284,10 +274,19 @@ async function start(): Promise<void> {
       ['roads-button', 'roads', 'roads'],
       ['live-packets-button', 'livePackets', 'live packets'],
     ] as const;
-    for (const [id, key, label] of extraLayers) wireLayerToggle(required<HTMLButtonElement>(id), uiPreferences[key], label, (visible) => {
-      persistUiPreference({ [key]: visible });
-      applyAppearance();
-    });
+    for (const [id, key, label] of extraLayers) {
+      syncLayers.push(wireLayerToggle(required<HTMLButtonElement>(id), key, label, (_, local) => {
+        if (local) applyAppearance();
+      }));
+    }
+    window.addEventListener('storage', event => {
+      if (event.storageArea && event.storageArea !== browserStorage()) return;
+      const patch = layerChanges(uiPreferences, event);
+      if (!patch) return;
+      uiPreferences = { ...uiPreferences, ...patch };
+      for (const sync of syncLayers) sync();
+      if (patch.relief !== undefined || extraLayers.some(([, key]) => patch[key] !== undefined)) applyAppearance();
+    }, { signal: startup.signal });
     basemapStyle.addEventListener('change', () => {
       updateDisplay({ basemap: basemapStyle.value as BasemapStyle });
     });
@@ -867,7 +866,9 @@ function applyAppearanceChrome(): void {
 
 function persistUiPreference(update: Partial<UiPreferences>): void {
   uiPreferences = { ...uiPreferences, ...update };
-  saveUiPreferences(browserStorage(), uiPreferences);
+  // Merge just this edit so a delayed tab never republishes stale layers.
+  const storage = browserStorage();
+  saveUiPreferences(storage, { ...loadUiPreferences(storage), ...update });
 }
 
 function updateLayerChrome(): void {
@@ -906,14 +907,16 @@ function updateCompass(bearing: number): void {
 
 function wireLayerToggle(
   button: HTMLButtonElement,
-  initiallyVisible: boolean,
+  key: LayerKey | 'terrain3D',
   layerName: string,
-  setVisible: (visible: boolean) => void,
+  setVisible: (visible: boolean, local: boolean) => void,
   shortcut?: HTMLButtonElement
-): void {
+): () => void {
   const buttons = shortcut ? [button, shortcut] : [button];
-  let visible = initiallyVisible;
-  const update = (): void => {
+  let visible = uiPreferences[key];
+  const update = (local = false): void => {
+    visible = uiPreferences[key];
+    setVisible(visible, local);
     if (shortcut) setControlState(shortcut, 'terrain', visible ? 'active' : 'off');
     for (const control of buttons) {
       control.setAttribute('aria-pressed', String(visible));
@@ -925,13 +928,12 @@ function wireLayerToggle(
   window.addEventListener(LANGUAGE_EVENT, () => {
     for (const control of buttons) control.title = t(`${visible ? 'Hide' : 'Show'} ${layerName}`);
   });
-  setVisible(visible);
   update();
   for (const control of buttons) control.addEventListener('click', () => {
-    visible = !visible;
-    setVisible(visible);
-    update();
+    persistUiPreference({ [key]: !visible });
+    update(true);
   });
+  return () => { if (visible !== uiPreferences[key]) update(); };
 }
 
 function renderRouteLegend(container: HTMLElement): void {

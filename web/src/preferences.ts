@@ -93,18 +93,18 @@ export function saveView(storage: Storage, kind: ViewClass, view: SavedView): vo
   }
 }
 
-export function loadUiPreferences(storage: Storage): UiPreferences {
+export function loadUiPreferences(storage: Storage, options?: { migrateLegacyTerrain: boolean }): UiPreferences {
   try {
     const value = JSON.parse(storage.getItem(UI_STORAGE_KEY) ?? 'null') as Partial<UiPreferences> | null;
     if (!value) return { ...DEFAULT_UI_PREFERENCES };
     const routeWindow = isSavedRouteWindow(value.routeWindow) ? value.routeWindow : DEFAULT_UI_PREFERENCES.routeWindow;
-    return {
+    const preferences: UiPreferences = {
       routes: typeof value.routes === 'boolean' ? value.routes : DEFAULT_UI_PREFERENCES.routes,
       heatmap: typeof value.heatmap === 'boolean' ? value.heatmap : DEFAULT_UI_PREFERENCES.heatmap,
       clusters: typeof value.clusters === 'boolean' ? value.clusters : DEFAULT_UI_PREFERENCES.clusters,
       hillshade: typeof value.hillshade === 'boolean' ? value.hillshade : DEFAULT_UI_PREFERENCES.hillshade,
       terrain3D: typeof value.terrain3D === 'boolean' ? value.terrain3D : DEFAULT_UI_PREFERENCES.terrain3D,
-      buildings: typeof value.buildings === 'boolean' ? value.buildings : Boolean(value.terrain3D) || DEFAULT_UI_PREFERENCES.buildings,
+      buildings: typeof value.buildings === 'boolean' ? value.buildings : value.terrain3D === true || DEFAULT_UI_PREFERENCES.buildings,
       terrainExaggeration: savedRange(value.terrainExaggeration, 1, 0.5, 2),
       terrainPitch: savedRange(value.terrainPitch, 50, 0, 65),
       terrainBearing: savedRange(value.terrainBearing, 0, -180, 180),
@@ -121,9 +121,39 @@ export function loadUiPreferences(storage: Storage): UiPreferences {
       routeOpacity: savedAmount(value.routeOpacity, DEFAULT_UI_PREFERENCES.routeOpacity, 0.2),
       relief: savedAmount(value.relief, DEFAULT_UI_PREFERENCES.relief, 0)
     };
+    // Before the Buildings toggle, 3D could save an inconsistent Topo flag.
+    if (options?.migrateLegacyTerrain && preferences.terrain3D && value.buildings === undefined) {
+      preferences.hillshade = true;
+      saveUiPreferences(storage, preferences);
+    }
+    return preferences;
   } catch {
     return { ...DEFAULT_UI_PREFERENCES };
   }
+}
+
+const sharedLayers = [
+  'routes', 'heatmap', 'clusters', 'hillshade', 'buildings',
+  'mapLabels', 'nodeLabels', 'roads', 'livePackets',
+] as const;
+export type LayerKey = typeof sharedLayers[number];
+
+// A tab shares layer visibility with the same view only. Camera, route window
+// and legend stay local. Appearance has its own storage key and listener.
+export function layerChanges(current: UiPreferences, event: Pick<StorageEvent, 'key' | 'newValue'>): Partial<UiPreferences> | null {
+  if (event.key !== UI_STORAGE_KEY || !event.newValue) return null;
+  try {
+    const value = JSON.parse(event.newValue) as Partial<UiPreferences> | null;
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+    const patch: Partial<UiPreferences> = {};
+    for (const key of sharedLayers) {
+      const visible = value[key];
+      if (typeof visible === 'boolean' && visible !== current[key]) patch[key] = visible;
+    }
+    const relief = value.relief;
+    if (typeof relief === 'number' && relief >= 0 && relief <= 1 && relief !== current.relief) patch.relief = relief;
+    return Object.keys(patch).length ? patch : null;
+  } catch { return null; }
 }
 
 export function saveUiPreferences(storage: Storage, preferences: UiPreferences): void {

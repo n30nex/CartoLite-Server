@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   DEFAULT_UI_PREFERENCES,
+  layerChanges,
   loadSavedView,
   loadUiPreferences,
   saveUiPreferences,
@@ -63,6 +64,36 @@ describe('viewport preferences', () => {
     };
     saveUiPreferences(localStorage, preferences);
     expect(loadUiPreferences(localStorage)).toEqual(preferences);
+  });
+
+  it('repairs legacy terrain once and preserves explicit layer choices on later 3D visits', () => {
+    const startup = { migrateLegacyTerrain: true };
+    localStorage.setItem(UI_STORAGE_KEY, JSON.stringify({ terrain3D: true, hillshade: false }));
+    expect(loadUiPreferences(localStorage, startup)).toMatchObject({ terrain3D: true, hillshade: true, buildings: true });
+    expect(loadUiPreferences(localStorage).hillshade).toBe(true);
+    const choices = { ...DEFAULT_UI_PREFERENCES, terrain3D: true, hillshade: false, buildings: false };
+    saveUiPreferences(localStorage, choices);
+    expect(loadUiPreferences(localStorage, startup)).toEqual(choices);
+  });
+
+  it('syncs only changed layers and relief, leaving camera, timing and appearance local', () => {
+    const current = { ...DEFAULT_UI_PREFERENCES, routes: false, relief: 0.55 };
+    const event = { key: UI_STORAGE_KEY, newValue: JSON.stringify({
+      ...current, routes: true, relief: 0, roads: false, livePackets: false,
+      terrain3D: true, terrainBearing: 30, terrainPitch: 55, terrainExaggeration: 2,
+      legendExpanded: true, routeWindow: '24h', basemap: 'streets', theme: 'dark', routeOpacity: .35,
+    }) };
+    const patch = layerChanges(current, event);
+    expect(patch).toEqual({ routes: true, relief: 0, roads: false, livePackets: false });
+    expect(layerChanges({ ...current, ...patch }, event)).toBeNull();
+    expect(layerChanges(current, { ...event, key: UI_STORAGE_KEY + ':views' })).toBeNull();
+    expect(current.routes).toBe(false);
+  });
+
+  it('ignores invalid or cleared cross-tab layer updates without resetting local choices', () => {
+    for (const newValue of [null, '{bad', 'null', '[]', '{"relief":2}', '{"heatmap":"true","routes":1}']) {
+      expect(layerChanges(DEFAULT_UI_PREFERENCES, { key: UI_STORAGE_KEY, newValue })).toBeNull();
+    }
   });
 
   it('uses safe defaults for malformed UI preferences', () => {

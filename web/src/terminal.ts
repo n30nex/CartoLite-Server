@@ -44,7 +44,13 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
   host.after(notice);
   const controls = terminalControls(preferences, value => {
     preferences=value;
-    try { browserStorage().setItem(TERMINAL_KEY,JSON.stringify(preferences)); } catch { /* Session settings still work. */ }
+    let stored = false;
+    try {
+      const target = browserStorage();
+      target.setItem(TERMINAL_KEY, JSON.stringify(preferences));
+      stored = target === window.localStorage;
+    } catch { /* Preserve this tab's selection while storage is blocked. */ }
+    settings.querySelector<HTMLElement>('.terminal-storage-note')!.hidden = stored;
     sync();
   });
   const { settings }=controls;
@@ -59,7 +65,6 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
   let palette = new Float32Array(0);
   const sync = () => {
     grid = undefined;
-    controls.sync(preferences);
     root.dataset.terminalPalette = preferences.palette;
     root.dataset.terminalTraffic = preferences.traffic;
     root.dataset.terminalFont = preferences.font;
@@ -78,7 +83,13 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
     lastPacket=0;
     schedule();
   };
-  const storage = (event: StorageEvent) => { if (event.key === TERMINAL_KEY || event.key === TERMINAL_LEGACY_KEY || event.key === null) { preferences=loadTerminal(browserStorage()); sync(); } };
+  const storage = (event: StorageEvent) => {
+    if (event.key !== TERMINAL_KEY && event.key !== TERMINAL_LEGACY_KEY && event.key !== null) return;
+    preferences = loadTerminal(browserStorage());
+    settings.querySelector<HTMLElement>('.terminal-storage-note')!.hidden = true;
+    controls.sync(preferences);
+    sync();
+  };
   window.addEventListener('storage', storage);
 
   function applyColours() {

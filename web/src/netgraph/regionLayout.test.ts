@@ -74,3 +74,12 @@ describe('saved region arrangements', () => {
     }
   });
 });
+
+it('preserves a newer device filter when another open view saves only spacing or route visibility', () => {
+  const tab = normalizeRegionLayout({ regions: ['WEST'] });
+  expect(saveRegionLayout(normalizeRegionLayout({ regions: ['EAST'] }))).toBe(true);
+  tab.spacing = 2.5; tab.routes = false;
+  expect(saveRegionLayout(tab, false)).toBe(true);
+  expect(loadRegionLayout()).toMatchObject({ regions: ['EAST'], spacing: 2.5, routes: false });
+  expect(tab.regions).toEqual(['WEST']);
+});

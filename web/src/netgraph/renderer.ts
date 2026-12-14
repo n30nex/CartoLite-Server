@@ -1,7 +1,7 @@
 import { RouteWindowIndex } from './routeWindow';
 import { showLinkProgress } from '../linkProfile';
 import { trafficNow } from '../clock';
-import { arrangeRegions, loadRegionLayout, regionComponents, regionOffsetLimit, saveRegionLayout } from './regionLayout';
+import { arrangeRegions, loadRegionLayout, type RegionLayoutPreferences, regionComponents, regionOffsetLimit, saveRegionLayout } from './regionLayout';
 import { followViewport } from '../cinematicChrome';
 import { surfaceArc, surfaceTrail, traceSurfacePath, type SurfacePoint } from '../terrainProjection';
 import { GraphProjection, GRAPH_TILT, MAX_GRAPH_TILT, fitGraphCamera, graphArcPoint, graphPathPoint, distanceToGraphPath, projectGraphPath, type GraphCamera, type GraphPoint } from './camera';
@@ -393,14 +393,32 @@ export class NetgraphRenderer implements ViewportProjector {
 
   regionLayout() { return this.#regionLayout; }
   regions() { return this.#baseLayout.areas; }
+  regionPreview() {
+    return { layout: this.#layout, routes: this.#visible.items, focus: this.#focusIDs, selected: this.#selectedNodeID };
+  }
+
+  // Arrangement and visibility are shared, but each tab owns its active focus
+  // and region filter. Do not echo storage changes or navigate the camera.
+  syncRegionAppearance(next: RegionLayoutPreferences): void {
+    const current = this.#regionLayout;
+    const geometry = current.spacing !== next.spacing || JSON.stringify(current.centres) !== JSON.stringify(next.centres);
+    if (!geometry && current.routes === next.routes) return;
+    current.routes = next.routes;
+    if (geometry && !this.#regionDrag) {
+      current.spacing = next.spacing;
+      current.centres = next.centres;
+      this.#arrangementChanged();
+    } else this.#viewChanged();
+  }
   nodeInRegions(id: string): boolean {
     return !this.#regionMask || this.#regionMask.has(this.#layout.positions.get(id)?.areaCode ?? this.#assignedAreas.get(id)?.code ?? '');
   }
   #inRegions = (route: RouteV2): boolean =>
     !this.#regionMask || (this.nodeInRegions(route.fromId) && this.nodeInRegions(route.toId));
 
-  #saveRegions(): void {
-    this.#stage.dataset.layoutSaved = String(saveRegionLayout(this.#regionLayout));
+  #saveRegions(filterChanged = false): void {
+    // Do not overwrite a newer filter from another tab when saving a layout.
+    this.#stage.dataset.layoutSaved = String(saveRegionLayout(this.#regionLayout, filterChanged));
     this.#callbacks.onViewChange?.();
   }
   setRegionSpacing(value: number): void {
@@ -411,7 +429,7 @@ export class NetgraphRenderer implements ViewportProjector {
     this.#regionLayout.spacing = spacing; this.#arrangementChanged(); this.#saveRegions();
   }
   resetRegionLayout(): void {
-    this.#regionLayout.centres = Object.create(null); this.setRegionSpacing(1); this.home();
+    this.#regionLayout.centres = Object.create(null); this.setRegionSpacing(1);
   }
   setRegions(regions: string[] | null): void {
     this.#clearPointers(); this.#cancelViewAnimation();
@@ -420,7 +438,7 @@ export class NetgraphRenderer implements ViewportProjector {
     this.#refreshFocus();
     if (this.#selectedNodeID && !this.nodeInRegions(this.#selectedNodeID)) this.#callbacks.onNodeSelect(null);
     if (this.#selectedRouteID && !this.getRoute(this.#selectedRouteID)) this.#callbacks.onRouteSelect?.([]);
-    this.#viewChanged(); this.#saveRegions(); this.home();
+    this.#viewChanged(); this.#saveRegions(true); this.home();
     this.#stage.dispatchEvent(new Event('graphfilter'));
   }
   setRoutesVisible(visible: boolean): void {

@@ -90,7 +90,7 @@ body { background: #0b151b; }
 .sound-control { position: relative; display: flex; }
 .find-control { position: relative; display: flex; }
 
-.control-button { gap: 6px; color: var(--ink); font-weight: 650; transition: color 150ms ease, background-color 150ms ease, box-shadow 180ms ease, transform 150ms ease; }
+.control-button { gap: 6px; color: var(--ink); font-weight: 650; transition: box-shadow 180ms ease, transform 150ms ease; }
 .icon-button { border-right: 0; }
 .control-button:hover, .control-button:focus-visible, .control-button.selected { color: var(--ink-strong); outline: none; }
 #follow-button[data-mode="director"] { color: var(--ink-strong); box-shadow: inset 0 -1px rgba(99, 217, 204, 0.45), 0 0 18px rgba(50, 200, 187, 0.08); }

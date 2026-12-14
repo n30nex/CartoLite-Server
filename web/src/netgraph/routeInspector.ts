@@ -1,4 +1,5 @@
-import { observationTotal, relativeTime, roleLabel } from '../nodeInspector';
+import { t } from '../language';
+import { observationTotal, lastObservation, roleLabel } from '../nodeInspector';
 import { normalizePacketKind } from '../trafficVisuals';
 import { endpointDistanceKM } from '../linkProfile';
 export { endpointDistanceKM } from '../linkProfile';
@@ -9,9 +10,9 @@ export function createRouteInspector(document: Document, routes: readonly RouteV
 }): HTMLElement {
   const root = document.createElement('section'); root.className = 'node-inspector route-inspector';
   const header = document.createElement('header'), title = document.createElement('strong');
-  title.textContent = routes.length === 1 ? 'Confirmed connection' : 'Choose a connection';
+  title.textContent = t(routes.length === 1 ? 'Confirmed connection' : 'Choose a connection');
   const close = document.createElement('button'); close.type = 'button'; close.className = 'node-inspector-close';
-  close.textContent = '×'; close.setAttribute('aria-label', 'Close connection details'); close.addEventListener('click', options.onClose);
+  close.textContent = '×'; close.setAttribute('aria-label', t('Close connection details')); close.addEventListener('click', options.onClose);
   header.append(title, close); root.append(header);
   if (routes.length !== 1) {
     const list = document.createElement('div'); list.className = 'neighbor-list';
@@ -31,20 +32,23 @@ export function createRouteInspector(document: Document, routes: readonly RouteV
   for (const node of [from, to]) {
     const row = document.createElement('div'), inspect = document.createElement('button'), map = document.createElement('a');
     inspect.type = 'button'; inspect.dataset.nodeId = node.id; inspect.textContent = node.label;
-    inspect.title = `Inspect ${roleLabel(node.role)}`; inspect.addEventListener('click', () => options.onSelectNode(node.id));
-    map.textContent = 'Map'; map.href = '/?node=' + encodeURIComponent(node.id); map.setAttribute('aria-label', `Open ${node.label} on map`);
+    inspect.title = t('Inspect') + ' · ' + roleLabel(node.role); inspect.addEventListener('click', () => options.onSelectNode(node.id));
+    map.textContent = t('Map'); map.href = '/?node=' + encodeURIComponent(node.id); map.setAttribute('aria-label', t('Open on map') + ' · ' + node.label);
     row.append(inspect, map); endpoints.append(row);
   }
   root.append(endpoints);
   const facts = document.createElement('dl');
   const distance = endpointDistanceKM(from, to);
-  for (const [label, value] of [['Last heard', relativeTime(route.lastHeard)], ['Latest category', normalizePacketKind(route.lastKind)],
-    ['Endpoint distance', `${distance < 10 ? distance.toFixed(1) : Math.round(distance).toLocaleString()} km approx.`], ['Retained total', observationTotal(route.packetCount)]]) {
+  const entries: [string, string | HTMLElement][] = [['Last heard', lastObservation(document, route.lastHeard)], ['Latest category', normalizePacketKind(route.lastKind)],
+    ['Endpoint distance', `${distance < 10 ? distance.toFixed(1) : Math.round(distance).toLocaleString()} ${t('km approx.')}`], ['Retained total', observationTotal(route.packetCount)]];
+  for (const [label, value] of entries) {
     const item = document.createElement('div'), term = document.createElement('dt'), detail = document.createElement('dd');
-    term.textContent = label!; detail.textContent = value!; item.append(term, detail); facts.append(item);
+    term.textContent = t(label); detail.append(value);
+    if (label === 'Latest category') detail.dataset.kind = String(value);
+    item.append(term, detail); facts.append(item);
   }
   root.append(facts);
   const note = document.createElement('p'); note.className = 'inspector-window-note';
-  note.textContent = `Heard within ${options.window}. Totals include earlier observations.`;
+  note.textContent = `${t('Heard within')} ${options.window}. ${t('Totals include earlier observations.')}`;
   root.append(note); return root;
 }

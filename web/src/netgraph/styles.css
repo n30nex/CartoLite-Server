@@ -285,3 +285,25 @@ html:root[data-cinematic]:has(#region-filter[open]) :is(.node-inspector-sheet,.f
  html:root[data-cinematic]:has(#follow-card:not([hidden])) .graph-summary:has(#graph-scope:not([hidden])) { max-width:44vw; }
  html:root[data-cinematic]:has(#follow-card:not([hidden])) .graph-scope { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 }
+
+/* Layout stays inside Display so it never occupies space on the live stage. */
+.graph-layout > summary { min-height:44px; line-height:28px; }
+.graph-layout .layout-badge { float:right; color:var(--focus-ring); font-variant-numeric:tabular-nums; }
+.graph-layout .region-preview { margin:0 0 8px; overflow:hidden; border:1px solid var(--panel-border); border-radius:var(--radius-control); background:var(--field-bg); }
+.graph-layout .region-preview canvas { display:block; width:100%; height:auto; }
+.graph-layout .region-preview figcaption { display:flex; gap:2px 8px; justify-content:space-between; flex-wrap:wrap; padding:6px 9px; font-size:12px; line-height:1.4; color:var(--ink); font-variant-numeric:tabular-nums; }
+.graph-layout .region-preview figcaption span:first-child { font-weight:650; }
+.graph-layout .layout-routes { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; padding:6px 10px; text-align:left; font:inherit; }
+.graph-layout .layout-routes::after { content:""; flex:none; width:30px; height:16px; border-radius:12px; background:radial-gradient(circle at 8px 50%,currentColor 5px,transparent 6px); border:1px solid currentColor; }
+.graph-layout .layout-routes[aria-pressed=true] { background:var(--selected); border-color:var(--focus-ring); }
+.graph-layout .layout-routes[aria-pressed=true]::after { background-position:14px 0; color:var(--focus-ring); }
+.graph-layout label { display:grid; grid-template-columns:auto minmax(0,1fr) auto; line-height:1.4; }
+.graph-layout select { grid-column:2 / -1; width:100%; max-width:none; }
+.graph-layout output { font-variant-numeric:tabular-nums; }
+.graph-layout .region-actions button { flex:1; font-size:18px; }
+.graph-layout [data-reset] { width:100%; font:inherit; }
+.graph-layout :is(button,summary,input,select):focus-visible { outline:2px solid var(--focus-ring); outline-offset:-2px; }
+.graph-layout :is(button,select):disabled { color:var(--disabled); cursor:not-allowed; }
+.graph-layout [data-save-state][data-stored=false] { color:var(--ink-strong); }
+html:root[data-text-size=large] .graph-layout :is(label,summary,button,figcaption,small) { font-size:15px; }
+@media (forced-colors:active) { .graph-layout .layout-routes[aria-pressed=true]::after { content:"✓"; text-align:center; line-height:1; } }

@@ -107,6 +107,7 @@ async function start(): Promise<void> {
   let selectRoutes: (ids: string[], focus?: boolean) => void = () => undefined;
   let syncCamera = (): void => undefined;
   let syncRegions = (): void => undefined;
+  let refreshPreview = (): void => undefined;
   let refreshSearch = (): void => undefined;
   const navigate = () => stage.dispatchEvent(new Event('graphnavigate'));
 
@@ -231,6 +232,7 @@ async function start(): Promise<void> {
     };
 
     const updateSummary = (): void => {
+      refreshPreview();
       for (const [element, value] of [[connectedCount, stage.dataset.connectedNodes], [routeCount, stage.dataset.visibleRoutes], [areaCount, stage.dataset.areas], [componentCount, stage.dataset.components]] as const) {
         const text = Number(value ?? 0).toLocaleString(); if (element.textContent !== text) element.textContent = text;
       }
@@ -280,6 +282,7 @@ async function start(): Promise<void> {
 
     const regions = mountRegionControls(graph, focusControl, () => { updateSummary(); renderInspector(); }, () => { closeFindPanel(); closeSoundPanel(); if (!focusControl.closest('#display-panel')) closeDisplay(); });
     syncRegions = regions.sync;
+    refreshPreview = regions.refreshPreview;
     emptyRegions.addEventListener('click', () => { navigate(); graph.setRegions(null); regions.sync(); updateSummary(); renderInspector(); stage.focus(); });
     emptyFocus.addEventListener('click', () => { navigate(); graph.setFocus('all'); focusControl.querySelector('select')!.value = 'all'; regions.sync(); updateSummary(); renderInspector(); stage.focus(); });
     emptyWindow.addEventListener('click', () => { navigate(); routeWindow.value = '24h'; routeWindow.dispatchEvent(new Event('change', { bubbles:true })); stage.focus(); });

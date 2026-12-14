@@ -1,3 +1,4 @@
+import { terminalPreviewMarkup, updateTerminalPreview } from './terminalPreview';
 import { confirmControl } from './controlSignals';
 import { controlHelp } from './controlHelp';
 import { colourHSL, hslColour, normalizeTerminal, terminalNeedsRecovery, TERMINAL_COLOURS, TERMINAL_FONTS, TERMINAL_PRESETS, terminalPreset, type TerminalColour, type TerminalPreset, type TerminalProfile } from './terminalProfile';
@@ -8,8 +9,9 @@ export function terminalControls(initial: TerminalProfile, change: (value: Termi
   const fonts = Object.entries(TERMINAL_FONTS).map(([id,font])=>`<option value="${id}">${font.label}</option>`).join('');
   const slider = (key:string,label:string,min:number,max:number,step:number) => `<label class="terminal-slider">${label}<output data-value="${key}"></output><input type="range" data-terminal="${key}" aria-label="Terminal ${label.toLowerCase()}" min="${min}" max="${max}" step="${step}"></label>`;
   settings.innerHTML = `<legend>Terminal options</legend>
-    <label>Preset<select data-terminal="palette" aria-label="Terminal palette">${Object.entries(TERMINAL_PRESETS).map(([id,p])=>`<option value="${id}">${p.label}</option>`).join('')}</select></label>
-    <div class="terminal-preview" aria-label="Silent Terminal preview"><span>░░░ ≋≋≋</span><i>R ══════◆── C</i><b>CartoLite BBS</b></div>
+    ${terminalPreviewMarkup()}
+    <label>Preset<span class="terminal-custom" hidden>Custom</span><select data-terminal="palette" aria-label="Terminal palette">${Object.entries(TERMINAL_PRESETS).map(([id,p])=>`<option value="${id}">${p.label}</option>`).join('')}</select></label>
+    <p class="terminal-storage-note" role="status" hidden>Changes are temporary on this tab.</p>
     <p class="terminal-contrast-note" role="status" hidden>Some interface colours have low contrast. Display and close controls stay readable so you can recover.</p>
     <button type="button" data-reset-terminal>Reset Terminal display</button>
     <label>Map drawing<select data-terminal="glyphs" aria-label="Terminal characters"><option value="braille">Braille dots</option><option value="ascii">ASCII</option><option value="blocks">Pixel blocks</option><option value="cell">Cel-shaded</option></select></label>
@@ -21,6 +23,7 @@ export function terminalControls(initial: TerminalProfile, change: (value: Termi
       ${slider('liveGlow','Live glow',0,2,.1)}
     </details>
     <details><summary>Typography</summary>
+      <div class="terminal-type-sample" aria-hidden="true"><span>R 03</span><span>CartoLite</span></div>
       <label>Map font<select data-terminal="font" aria-label="Terminal map font">${fonts}</select></label>
       ${slider('fontSize','Map font size',10,24,1)}${slider('weight','Font weight',400,700,100)}
       <label>Interface font<select data-terminal="uiFont" aria-label="Terminal interface font">${fonts}</select></label>
@@ -49,6 +52,7 @@ export function terminalControls(initial: TerminalProfile, change: (value: Termi
   function syncColour() {
     const key=element.value as TerminalColour;
     colour.value=hex.value=current.colours[key]; hex.setCustomValidity('');
+    settings.style.setProperty('--chosen-ink', colour.value);
     hsl=colourHSL(colour.value);
     channels.forEach((key,i)=>{
       settings.querySelector<HTMLInputElement>(`[data-terminal="${key}"]`)!.value=String(hsl[i]);
@@ -68,15 +72,19 @@ export function terminalControls(initial: TerminalProfile, change: (value: Termi
       const value=Number(current[key]);
       output.value=['mapBrightness','labelBrightness','liveGlow','uiScale'].includes(key)?`${Math.round(value*100)}%`:key==='fontSize'?`${value}px`:String(value);
     }
-    const preview=settings.querySelector<HTMLElement>('.terminal-preview')!;
-    for(const key of ['background','water','advert','labels'] as const)preview.style.setProperty(`--sample-${key}`,current.colours[key]);
-    preview.style.fontFamily=TERMINAL_FONTS[current.font].family;
+    updateTerminalPreview(settings, current);
+    const sample = settings.querySelector<HTMLElement>('.terminal-type-sample')!;
+    sample.style.font = `${current.weight} ${current.fontSize}px ${TERMINAL_FONTS[current.font].family}`;
+    sample.style.setProperty('--ui-sample', `${12 * current.uiScale}px ${TERMINAL_FONTS[current.uiFont].family}`);
     syncColour();
   }
   function update(value: TerminalProfile, keepHsl=false) {
-    const held=[...hsl]; current=normalizeTerminal(value); change(current); sync(current);
+    const held=[...hsl]; sync(normalizeTerminal(value)); change(current);
     // Keep hue/saturation adjustable through grey and black: RGB cannot retain them.
     if(keepHsl){hsl=held;channels.forEach((key,i)=>{settings.querySelector<HTMLInputElement>(`[data-terminal="${key}"]`)!.value=String(hsl[i]); settings.querySelector<HTMLOutputElement>(`[data-value="${key}"]`)!.value=String(hsl[i])+(i===0?'°':'%');});}
+  }
+  for (const button of settings.querySelectorAll<HTMLButtonElement>('[data-phosphor]')) {
+    button.addEventListener('click', () => update(terminalPreset(button.dataset.phosphor as TerminalPreset)));
   }
   settings.addEventListener('input',event=>{
     const input=event.target;
