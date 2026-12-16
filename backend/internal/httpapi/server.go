@@ -170,6 +170,9 @@ func (s *Server) repeaterInfo(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	controller := http.NewResponseController(w)
+	_ = controller.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	defer controller.SetWriteDeadline(time.Time{})
 	writeJSON(w, http.StatusOK, data)
 }
 

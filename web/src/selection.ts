@@ -4,6 +4,8 @@ export function requestedNode(): string | null {
   return value && value.length <= 128 && !/[\u0000-\u001f]/.test(value) ? value : null;
 }
 export function rememberNode(id: string | null): void {
+  const dialog = document.querySelector<HTMLDialogElement>('#repeater-dialog[open]');
+  if (dialog && dialog.dataset.nodeId !== id) dialog.close();
   const url = new URL(location.href);
   if (id) url.searchParams.set('node', id); else url.searchParams.delete('node');
   history.replaceState(history.state, '', url);

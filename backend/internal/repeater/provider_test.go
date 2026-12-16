@@ -59,6 +59,14 @@ func TestBeaconOriginsAndDialGuard(t *testing.T) {
 	}
 }
 
+func TestIndexRowsBoundedBeforeAppend(t *testing.T) {
+	var rows indexItems
+	body := "[" + strings.Repeat("{},", 2000) + "{}]"
+	if err := rows.UnmarshalJSON([]byte(body)); err == nil || len(rows) != 2000 {
+		t.Fatal("oversized index did not stop at the page limit")
+	}
+}
+
 func TestBeaconPagedLookupAndCache(t *testing.T) {
 	key := strings.Repeat("ab", 32)
 	c := New(beaconOrigin)

@@ -249,7 +249,14 @@ export function createNodeInspectorContent(
       if (ownerDocument.querySelector('dialog[open]')) return;
       try {
         const { showRepeater } = await import('./repeaterDialog');
-        if (open.isConnected && !ownerDocument.querySelector('dialog[open]')) {
+        if (ownerDocument.querySelector('dialog[open]')) return;
+        if (!open.isConnected) {
+          // A live update may have replaced the card while the chunk loaded.
+          // Only transfer the click to the same station's fresh model.
+          const replacement = [...ownerDocument.querySelectorAll<HTMLButtonElement>('.repeater-open')]
+            .find(b => b.closest<HTMLElement>('.node-inspector')?.dataset.nodeId === model.node.id);
+          replacement?.click();
+        } else {
           showRepeater(open, model, nodes, options.linkWindow ?? options.windowLabel ?? '',
             options.onSelectNeighbor, options.onProfile ?? options.onInspectConnection, !!options.onProfile);
         }
@@ -261,7 +268,7 @@ export function createNodeInspectorContent(
   }
 
   const heading = ownerDocument.createElement('h3');
-  const windowLabel = options.windowLabel ?? options.linkWindow;
+  const windowLabel = options.windowLabel ?? options.linkWindow?.replace(/^Auto · /, '');
   heading.textContent = model.neighbors.length === 0 ? t('No neighbours in this route window')
     : [t('Neighbours'), windowLabel ? t('heard within') + ' ' + windowLabel : t('newest first')].join(' · ');
   root.append(heading);

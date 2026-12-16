@@ -190,7 +190,7 @@ async function start(): Promise<void> {
         regionLabel: graph.regionForNode(selectedNodeID),
         windowLabel: routeWindow.selectedOptions[0]?.textContent ?? 'this window',
         onClose: () => selectNode(null),
-        nodes: graph.getNodes(),
+        nodes: { get: id => graph.getNodes().get(id) },
         onSelectNeighbor: (nodeID) => selectNode(nodeID, true),
         onInspectConnection: neighborID => selectRoutes(graph.adjacentRoutes(selectedNodeID!).filter(route =>
           graph.getRoute(route.id) && (route.fromId === neighborID || route.toId === neighborID)).map(route => route.id), true),

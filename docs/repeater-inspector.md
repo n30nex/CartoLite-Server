@@ -1,6 +1,6 @@
 # Repeater details
 
-Choose a repeater on Map, Terminal (when enabled) or Netgraph, then select **Repeater details**. The local list opens immediately. A snapshot time keeps the order and measurements stable while packets continue in the background. Close and reopen for a new snapshot. Press Escape to return to the selected station.
+Choose a repeater on Map, Terminal (when enabled) or Netgraph, then select **Repeater details**. On phones, switch between **Local links** and **Radio & site**. A snapshot time keeps the order and measurements stable while packets continue in the background. Close and reopen for a new snapshot. Press Escape or Back to return to the selected station.
 
 ## Reading the links
 
@@ -9,7 +9,7 @@ Choose a repeater on Map, Terminal (when enabled) or Netgraph, then select **Rep
 - Distances follow the short arc between published coordinates. Bearings run clockwise from north. The compass puts the farthest plotted neighbour on the outer circle. A bearing describes the stations’ positions and says nothing about packet direction. Co-located stations have no bearing.
 - Local scope counts cover the current partial hour and the preceding 23 hours. A receiver hearing a packet does not establish that it forwarded it.
 - **Beacon observations** list the latest regional row per matching peer, limited to known map stations from the most recent 128 peers. The signal-to-noise ratio may predate the latest observation. A minimum firmware version is a capability estimate. A stale flag belongs to Beacon.
-- **MeshMapper** may provide radio and antenna details, heights, power, vehicle status, reported scopes and sampled mobile distances. Discovery pings and first-hop samples are separate distributions. These measurements cannot predict coverage. Missing measurements stay unknown. Records over 72 hours old are omitted.
+- **MeshMapper** may provide radio and antenna details, heights, power, vehicle status, scopes and sampled mobile distances. An observed scope does not establish a configured default. Discovery pings and first-hop samples are separate distributions. These measurements cannot predict coverage. Missing measurements stay unknown. Records over 72 hours old are omitted.
 
 ## Operator settings
 

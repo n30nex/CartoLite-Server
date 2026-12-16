@@ -1,6 +1,7 @@
 package repeater
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -191,6 +192,32 @@ func (c *Client) Lookup(ctx context.Context, key string) (Detail, error) {
 	return detail, err
 }
 
+type indexItem struct {
+	ID, PublicKey string
+	NodeType      int
+}
+
+type indexItems []indexItem
+
+// Decode one row at a time so a small body full of empty rows cannot
+// allocate an arbitrarily large slice before the page limit is checked.
+func (items *indexItems) UnmarshalJSON(data []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('[') || *items != nil {
+		return ErrUnavailable
+	}
+	*items = make(indexItems, 0)
+	for dec.More() {
+		var item indexItem
+		if len(*items) == 2000 || dec.Decode(&item) != nil {
+			return ErrUnavailable
+		}
+		*items = append(*items, item)
+	}
+	_, err := dec.Token()
+	return err
+}
+
 func (c *Client) loadIndex(ctx context.Context) (map[string]string, error) {
 	index := make(map[string]string)
 	cursor := ""
@@ -200,15 +227,12 @@ func (c *Client) loadIndex(ctx context.Context) (map[string]string, error) {
 			return nil, err
 		}
 		var list struct {
-			Items []struct {
-				ID, PublicKey string
-				NodeType      int
-			}
+			Items          indexItems
 			HasMore        bool
 			NextPageCursor string
 			NextCursor     int64
 		}
-		if json.Unmarshal(body, &list) != nil || list.Items == nil || len(list.Items) > 2000 {
+		if json.Unmarshal(body, &list) != nil || list.Items == nil {
 			c.retryAt = time.Now().Add(time.Minute)
 			return nil, ErrUnavailable
 		}

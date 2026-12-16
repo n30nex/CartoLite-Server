@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"math"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -201,7 +202,7 @@ func decodeDetail(body []byte, key string, now time.Time) (Detail, error) {
 		return a.LastSeen > b.LastSeen || a.LastSeen == b.LastSeen && a.Key < b.Key
 	})
 	if len(d.Neighbors) > 128 {
-		d.Neighbors = d.Neighbors[:128:128]
+		d.Neighbors = slices.Clone(d.Neighbors[:128])
 	}
 	d.MeshMapper = importedSite(row.MeshMapper, now)
 	return d, nil

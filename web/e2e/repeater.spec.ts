@@ -24,6 +24,9 @@ test('Repeater details keep directory observations separate from local links', a
       id: 'visual-a', status: 'matched',
       beacon: { minFirmwareVersion: '1.14.0+', supportsMultibytePaths: true },
       site: { hardware: 'RAK4631', iata: 'YKF', fetchedAt: now }, siteSource: 'beacon',
+      scopes: { id: 'visual-a', scopes: [], reports: [
+        { source: 'mqtt-self', at: now, list: true, entries: [{ name: '#example', at: now }] },
+      ] },
       peers: [{ id: 'visual-d', lastSeen: now, observations: 23, snr: 7.5 }],
     } });
   });
@@ -32,6 +35,7 @@ test('Repeater details keep directory observations separate from local links', a
   await expect(open).toHaveAccessibleName('Repeater details');
   await expect(page.locator('.node-inspector .neighbor-row')).toHaveCount(3);
   expect(requests).toEqual([]);
+  await page.screenshot({ path: info.outputPath('repeater-card.png') });
   await open.press('Enter');
 
   const dialog = page.locator('dialog.repeater-dialog');
@@ -46,6 +50,16 @@ test('Repeater details keep directory observations separate from local links', a
   })).toBe(true);
   await page.screenshot({ path: info.outputPath('repeater-details.png') });
 
+  const siteButton = dialog.locator('[aria-controls="repeater-source"]');
+  if (await siteButton.isVisible()) {
+    await expect(dialog.locator('#repeater-source')).toBeHidden();
+    await siteButton.click();
+    await expect(dialog.locator('#repeater-source')).toBeVisible();
+    await page.screenshot({ path: info.outputPath('repeater-site.png') });
+  }
+  await dialog.locator('.scope-inspector summary').click();
+  await expect(dialog.locator('.scope-inspector')).toContainText('#example');
+  if (await siteButton.isVisible()) await dialog.locator('[aria-controls="repeater-local"]').click();
   const links = dialog.locator('.repeater-link');
   await expect(links).toHaveCount(3);
   await expect(links.first()).toContainText('Visual Bravo');
@@ -69,6 +83,22 @@ test('Repeater details keep directory observations separate from local links', a
   await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-opened', '1');
 });
 
+for (const path of ['/netgraph/', '/terminal/']) {
+  test('Repeater details can select an observed neighbour from ' + path, async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop', 'Desktop view integration');
+    await visualFixture(page);
+    await page.route('**/api/repeaters/**', route => route.fulfill({ json: { id: 'visual-a', status: 'local' } }));
+    await page.goto(path + '?node=visual-a');
+    await page.locator('.node-inspector .repeater-open').click();
+    const dialog = page.locator('dialog.repeater-dialog');
+    await expect(dialog.locator('#repeater-source')).toContainText('Local observations only.');
+    await dialog.locator('.link-target').click();
+    await expect(dialog).toBeHidden();
+    await expect(page.locator('.node-inspector')).toHaveAttribute('data-node-id', 'visual-b');
+    await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-opened', '1');
+  });
+}
+
 test('Repeater details retain local links when the directory is unavailable', async ({ page }) => {
   await visualFixture(page);
   await page.route('**/api/repeaters/**', route => route.fulfill({ status: 503, body: 'synthetic upstream error' }));
@@ -82,5 +112,12 @@ test('Repeater details retain local links when the directory is unavailable', as
   await dialog.locator('.repeater-close').click();
   await expect(dialog).toBeHidden();
   await expect(open).toBeVisible();
+  const topPanel = () => page.evaluate(() => history.state?.cartolitePanel);
+  await expect.poll(topPanel).toBe('node-inspector-sheet');
+  await open.click();
+  await expect.poll(topPanel).toBe('repeater-dialog');
+  await page.evaluate(() => history.back());
+  await expect(dialog).toBeHidden();
+  await expect(open).toBeFocused();
   await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-opened', '1');
 });

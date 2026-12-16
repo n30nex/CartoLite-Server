@@ -4,7 +4,8 @@ import { isFrench, t } from './language';
 import { duplicateLocations, lastObservation, observationTotal, roleLabel, type NodeInspectorModel } from './nodeInspector';
 import { buildRepeaterLinks, formatLinkDistance, selectRepeaterLinks, type LinkSort, type RepeaterLinks } from './repeaterLinks';
 import { revealScene } from './sceneMotion';
-import { scopeLabel } from './scopes';
+import { DEFAULT_SCOPES } from './scopes';
+import { scopeInspector } from './scopeControls';
 import type { MobileRange, NodeV2, RepeaterInfo } from './types';
 
 type Nodes = Pick<ReadonlyMap<string, NodeV2>, 'get'>;
@@ -96,7 +97,7 @@ function siteInfo(site: NonNullable<RepeaterInfo['site']>, viaBeacon: boolean): 
   if (site.heightM != null) fact(grid, 'Above ground', site.heightM + ' m');
   if (site.heightAslM != null) fact(grid, 'Above sea level', site.heightAslM + ' m');
   if (site.carpeater != null) fact(grid, 'Vehicle repeater', t(site.carpeater ? 'Yes' : 'No'));
-  fact(grid, 'Reported scopes', site.scopes?.join(' · '));
+  fact(grid, 'MeshMapper scopes', site.scopes?.join(' · '));
   fact(grid, 'Retrieved', stamp(site.fetchedAt));
   part.append(grid);
   if (site.discovery || site.firstHop) {
@@ -122,8 +123,8 @@ function sourceInfo(info: RepeaterInfo, nodes: Nodes, pick: (id: string) => void
     if (beacon.firstSeen) fact(grid, 'First seen', stamp(beacon.firstSeen));
     fact(grid, 'Regions heard', beacon.regions?.join(' · '));
     fact(grid, 'Minimum firmware', beacon.minFirmwareVersion);
-    if (beacon.supportsMultibytePaths != null) fact(grid, 'Multibyte paths', t(beacon.supportsMultibytePaths ? 'Yes' : 'No'));
-    if (beacon.supportsMultibyteTraces != null) fact(grid, 'Multibyte traces', t(beacon.supportsMultibyteTraces ? 'Yes' : 'No'));
+    if (beacon.supportsMultibytePaths != null) fact(grid, 'Multibyte paths', t(beacon.supportsMultibytePaths ? 'Observed' : 'Not observed'));
+    if (beacon.supportsMultibyteTraces != null) fact(grid, 'Multibyte traces', t(beacon.supportsMultibyteTraces ? 'Observed' : 'Not observed'));
     if (beacon.clockDriftSeconds != null && beacon.clockCheckedAt) {
       const drift = el('span', '', (beacon.clockDriftSeconds > 0 ? '+' : '') + beacon.clockDriftSeconds + ' s');
       drift.title = stamp(beacon.clockCheckedAt).textContent ?? '';
@@ -133,20 +134,10 @@ function sourceInfo(info: RepeaterInfo, nodes: Nodes, pick: (id: string) => void
     group.append(section);
   }
   if (info.site) group.append(siteInfo(info.site, info.siteSource === 'beacon'));
-  if (info.scopes?.id === info.id) {
-    const scopeGrid = el('dl', 'radio-specs');
-    for (const scope of info.scopes.scopes) {
-      const repeats = scope.repeats[2], heard = scope.heard[2];
-      if (!repeats && !heard) continue;
-      const row = el('div');
-      row.append(el('dt', '', scopeLabel(scope.name)), el('dd', '', repeats.toLocaleString() + ' ' + t('repeats') + ' · ' + heard.toLocaleString() + ' ' + t('heard')));
-      scopeGrid.append(row);
-    }
-    if (scopeGrid.childElementCount) {
-      const section = el('section', 'radio-section');
-      section.append(el('h3', '', t('CartoLite scope reports · 24h')), scopeGrid);
-      group.append(section);
-    }
+  if (info.scopes?.id === info.id && (info.scopes.scopes.length || info.scopes.reports.length)) {
+    const section = el('section', 'radio-section');
+    section.append(scopeInspector(document, info.scopes, undefined, DEFAULT_SCOPES));
+    group.append(section);
   }
   if (info.status === 'matched' && info.peers?.length) {
     const section = el('section', 'radio-section');
@@ -183,6 +174,8 @@ export function showRepeater(
   const now = trafficNow();
   const summary = buildRepeaterLinks(model, nodes);
   const dialog = el('dialog', 'repeater-dialog');
+  dialog.id = 'repeater-dialog';
+  dialog.dataset.nodeId = node.id;
   dialog.setAttribute('aria-labelledby', 'repeater-title');
   const heading = el('header', 'repeater-head');
   const identity = el('div');
@@ -211,7 +204,8 @@ export function showRepeater(
   source.id = 'repeater-source';
   let leaving = false;
   function follow(id: string, action = select): void {
-    if (!nodes.get(id)) return;
+    if (!nodes.get(id) || ![...document.querySelectorAll<HTMLElement>('.node-inspector')]
+      .some(card => card.dataset.nodeId === node.id && card.getClientRects().length)) return;
     leaving = true;
     dialog.close();
     action(id);
@@ -271,9 +265,27 @@ export function showRepeater(
       t('Totals include earlier observations; the window selects which links appear.')));
     renderLinks();
   } else local.append(el('p', 'radio-status', t('No neighbours in this route window')));
+  // Narrow layouts keep the current link and scroll position stable as records arrive.
+  const switcher = el('div', 'repeater-sections');
+  local.id = 'repeater-local';
+  const linksButton = button('', t('Local links'), () => switchSection(false));
+  const siteButton = button('', t('Radio & site'), () => switchSection(true));
+  linksButton.setAttribute('aria-controls', local.id);
+  siteButton.setAttribute('aria-controls', source.id);
+  switcher.append(linksButton, siteButton);
+  const scroll = [0, 0];
+  function switchSection(site: boolean): void {
+    const current = Number(columns.classList.contains('show-site'));
+    scroll[current] = body.scrollTop;
+    columns.classList.toggle('show-site', site);
+    linksButton.setAttribute('aria-pressed', String(!site));
+    siteButton.setAttribute('aria-pressed', String(site));
+    body.scrollTop = scroll[Number(site)] ?? 0;
+  }
+  switchSection(false);
   columns.append(local, source);
   body.append(snapshot, columns);
-  dialog.append(heading, body);
+  dialog.append(heading, switcher, body);
   document.body.append(dialog);
   let pending: AbortController | undefined;
   const dismiss = () => dialog.close();
