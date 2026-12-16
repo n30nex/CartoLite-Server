@@ -11,14 +11,14 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "maplibre-gl": "6.15.0"
+    "maplibre-gl": "6.22.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.61.1",
+    "@playwright/test": "1.66.0",
     "@types/geojson": "7946.0.16",
     "jsdom": "25.0.1",
     "typescript": "5.9.3",
-    "vite": "8.3.5",
+    "vite": "8.4.2",
     "vitest": "4.1.12"
   },
   "engines": {
