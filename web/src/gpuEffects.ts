@@ -46,7 +46,8 @@ export class GPUEffects {
   #buffer?: WebGLBuffer;
   #vao?: WebGLVertexArrayObject;
   #resolution?: WebGLUniformLocation | null;
-  readonly #vertices = new Float32Array(CAPACITY);
+  // The Canvas fallback and a quiet map need no GPU staging buffer.
+  #vertices?: Float32Array;
   #used = 0;
   #enabled = true;
   get hasInk(): boolean { return this.#used > 0; }
@@ -73,6 +74,7 @@ export class GPUEffects {
       this.#buffer = gl.createBuffer() ?? undefined; this.#vao = gl.createVertexArray() ?? undefined;
       if (!this.#buffer || !this.#vao) throw new Error('GPU effect buffers unavailable');
       gl.bindVertexArray(this.#vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.#buffer);
+      this.#vertices ??= new Float32Array(CAPACITY);
       gl.bufferData(gl.ARRAY_BUFFER, this.#vertices.byteLength, gl.DYNAMIC_DRAW);
       for (const [index, size, offset] of [[0,2,0],[1,2,2],[2,4,4],[3,1,8]]) {
         gl.enableVertexAttribArray(index!); gl.vertexAttribPointer(index!, size!, gl.FLOAT, false, STRIDE*4, offset!*4);
@@ -86,7 +88,7 @@ export class GPUEffects {
   clear(): void { this.#used = 0; }
 
   #vertex(x: number, y: number, u: number, v: number, r: number, g: number, b: number, alpha: number, shape: number): void {
-    const vertices = this.#vertices;
+    const vertices = this.#vertices!;
     let at = this.#used;
     vertices[at++] = x; vertices[at++] = y; vertices[at++] = u; vertices[at++] = v;
     vertices[at++] = r; vertices[at++] = g; vertices[at++] = b; vertices[at++] = alpha; vertices[at++] = shape;
@@ -105,7 +107,7 @@ export class GPUEffects {
   }
 
   disc(point: SurfacePoint, radius: number, color: string, opacity: number, shape = 0, grounded = false): boolean {
-    if (!this.ready || this.#used+54>CAPACITY || !Number.isFinite(point.x+point.y+radius)) return false;
+    if (!this.ready || this.#used+54>CAPACITY || point.visible === false || !Number.isFinite(point.x+point.y+radius+opacity)) return false;
     const ground = grounded ? point.ground : undefined;
     const a = ground?.[0] ?? 1, b = ground?.[1] ?? 0, c = ground?.[2] ?? 0, d = ground?.[3] ?? 1;
     this.#quad(point.x+radius*(-a-c),point.y+radius*(-b-d),point.x+radius*(a-c),point.y+radius*(b-d),
@@ -124,15 +126,18 @@ export class GPUEffects {
 
   packet(points: readonly SurfacePoint[], head: SurfacePoint, color: string, signature: PacketSignature, emphasis = 1): boolean {
     if (!this.ready || this.#used+(points.length+7)*54>CAPACITY) return false; // Canvas draws overflow; no live hop is dropped.
+    if (head.visible === false || !Number.isFinite(head.x + head.y)) return false;
     const settings = displayPreferences(); const strength = effectStrength();
     const radius = 3.45 * settings.packetSize * emphasis * Math.max(.65,Math.min(1.35,head.scale ?? 1));
     const glow = strength * (settings.quality === 'economy' ? .12 : .64);
     const palette = scenePalette();
     const steps = Math.max(1, points.length - 1);
-    let dx = 1, dy = 0;
+    let dx = 0, dy = 0;
     for (let i=1;i<points.length;i++) {
-      const a=points[i-1]!, b=points[i]!; if(b.breakBefore) continue;
-      const length=Math.hypot(b.x-a.x,b.y-a.y); if(length<.01) continue;
+      const a=points[i-1]!, b=points[i]!;
+      if (b.breakBefore || a.visible === false || b.visible === false) { dx = dy = 0; continue; }
+      const length=Math.hypot(b.x-a.x,b.y-a.y);
+      if (!Number.isFinite(length) || length < .01) { dx = dy = 0; continue; }
       dx=(b.x-a.x)/length; dy=(b.y-a.y)/length;
       const width=radius*.85, nx=-dy*width, ny=dx*width;
       this.#quad(a.x+nx,a.y+ny,b.x+nx,b.y+ny,b.x-nx,b.y-ny,a.x-nx,a.y-ny,color,.98*i/steps,3,(i-1)/i);
@@ -145,7 +150,7 @@ export class GPUEffects {
     if(signature==='ripple') this.disc(head,radius*2,color,.65,2);
     // The echo and ACK companion sit behind the travelling head. Even a
     // single straight segment must never teleport an echo back to its source.
-    if ((signature === 'double' || signature === 'echo') && points.length > 1) {
+    if ((signature === 'double' || signature === 'echo') && (dx || dy)) {
       const previous = points[points.length - 2]!;
       const gap = Math.min(radius * 2.25, Math.hypot(head.x - previous.x, head.y - previous.y));
       if (!head.breakBefore && gap > radius) {
@@ -157,7 +162,7 @@ export class GPUEffects {
 
   #issue(gl: WebGL2RenderingContext): void {
     gl.useProgram(this.#program!); gl.bindVertexArray(this.#vao!); gl.bindBuffer(gl.ARRAY_BUFFER,this.#buffer!);
-    gl.bufferSubData(gl.ARRAY_BUFFER,0,this.#vertices.subarray(0,this.#used));
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,this.#vertices!.subarray(0,this.#used));
     gl.uniform2f(this.#resolution!,this.#width,this.#height);
     gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE); gl.depthMask(false); gl.enable(gl.BLEND);
     gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
@@ -225,7 +230,7 @@ export function mapEffects(map: LibreMap) {
     const enabled=wanted();batch.setEnabled(enabled);
     // Even an empty custom layer resets MapLibre's graphics state. Remove it
     // while the independent Canvas fallback owns packet presentation.
-    if(enabled || map.getLayer?.(layer.id)) attach();
+    if (enabled !== Boolean(map.getLayer?.(layer.id))) attach();
   },flush:()=>{
     const ink=batch.ready&&batch.hasInk;
     // A stationary faded trail does not require rerasterizing the whole basemap.

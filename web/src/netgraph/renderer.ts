@@ -1,3 +1,4 @@
+import { revealScene } from '../sceneMotion';
 import { RouteWindowIndex } from './routeWindow';
 import { showLinkProgress } from '../linkProfile';
 import { trafficNow } from '../clock';
@@ -7,20 +8,21 @@ import { surfaceArc, surfaceTrail, traceSurfacePath, type SurfacePoint } from '.
 import { GraphProjection, GRAPH_TILT, MAX_GRAPH_TILT, fitGraphCamera, graphArcPoint, graphPathPoint, distanceToGraphPath, projectGraphPath, type GraphCamera, type GraphPoint } from './camera';
 import { canvasEffects } from '../gpuEffects';
 import { drawGroundRipple, drawPacketCore, drawTrailGlints } from '../liveGlints';
-import { graphAccentQuality, graphPacketScale, graphPulses, type GraphPulse } from './graphMotion';
+import { graphAccentQuality, graphArrivalTimes, graphPacketScale, graphPulses, nextGraphWake, type GraphPulse } from './graphMotion';
 import { canvasColorWithAlpha as colorWithAlpha, DISPLAY_EVENT, scenePalette, displayColor, displayPreferences, lightScene, lineDash, residueLifetime, prefersReducedMotion, effectStrength } from '../displayPreferences';
 import type { ViewportProjector } from '../audio';
 import {
   DESTINATION_BLOOM_MS,
+  NODE_WAKE_MS,
+  RESIDUE_MS,
   type VisualQuality,
-  capNewest,
   drawPacketSignature,
+  expireDecorations,
   nodeWakeRadius,
   residueStyle,
-  routeDuration,
+  routeTiming,
   routeMotion,
   segmentNearViewport,
-  segmentTravelWeights,
   shouldRefreshResidueCache,
   type ScreenPoint,
 } from '../packetAnimator';
@@ -32,7 +34,7 @@ import {
   type RegionPulseFrame,
   type RegionTrafficPlan,
 } from '../regionActivity';
-import type { MapChanges } from '../state';
+import type { LiveStore, MapChanges } from '../state';
 import {
   PACKET_KIND_COLORS,
   normalizePacketKind,
@@ -75,6 +77,7 @@ interface ActiveRoute {
   duration: number;
   weights: number[];
   pulses: GraphPulse[];
+  arrivals: number[];
   completedSegments: number;
   crossRegion: boolean;
   longHaul: boolean;
@@ -170,6 +173,7 @@ export class NetgraphRenderer implements ViewportProjector {
   #residue: Residue[] = [];
   #staticFrame = 0;
   #staticPending = false;
+  #firstPaintPending = false;
   #motionFrame = 0;
   #viewFrame = 0;
   #residueCleanupTimer = 0;
@@ -283,6 +287,9 @@ export class NetgraphRenderer implements ViewportProjector {
     }
     this.#stage.dataset.regionAssignments = String(this.#assignedAreas.size);
     if (changes.reset) {
+      // Never project in-flight traffic from an old snapshot onto a new mesh.
+      if (this.#firstPaintPending || this.#stage.dataset.ready) this.#clearMotion();
+      this.#firstPaintPending = !this.#stage.dataset.ready;
       this.#nodesByID = new Map(state.nodes.map((node) => [node.id, node]));
       this.#coordinateNodeIDs = new Map(state.nodes.map((node) => [coordinateKey(node.lng, node.lat), node.id]));
       this.#routesByID = new Map(state.routes.map((route) => [route.id, route]));
@@ -319,14 +326,16 @@ export class NetgraphRenderer implements ViewportProjector {
     }
 
     if (changes.reset || movedArea || graphTopologyChanged(this.#topology, changes.routes ?? [], state.routes.length)) {
+      // A node move may arrive before the batched routes that connected it.
+      const links = this.#routesByID.size === state.routes.length ? state.routes : [...this.#routesByID.values()];
       if (firstLayout) {
-        this.#baseLayout = buildNetgraphLayout(state.nodes, state.routes, this.#assignedAreas);
+        this.#baseLayout = buildNetgraphLayout(state.nodes, links, this.#assignedAreas);
       } else {
-        this.#baseLayout = extendNetgraphLayout(this.#baseLayout, state.nodes, state.routes, this.#assignedAreas);
+        this.#baseLayout = extendNetgraphLayout(this.#baseLayout, state.nodes, links, this.#assignedAreas);
       }
       this.#topology = routeTopology(state.routes);
       this.#refreshFocus();
-      this.#rebuildAdjacency(state.routes);
+      this.#rebuildAdjacency(links);
       this.#resetProjection();
       this.#residueProjectionDirty = true;
       this.#residueDirty = true;
@@ -628,7 +637,11 @@ export class NetgraphRenderer implements ViewportProjector {
     const signature = packetSignature(packet.payloadType);
     const regionTraffic = planRegionTraffic(packet, this.#assignedAreas, now);
     if (regionTraffic) this.#addRegionTrafficPlan(regionTraffic);
+    else this.#clearRegionSummary();
+    this.#stage.dataset.lastPacketKind = normalizePacketKind(packet.payloadType);
     if (packet.mode === 'observer') {
+      this.#stage.dataset.lastPacketHops = '0';
+      this.#stage.dataset.lastPacketRange = 'observer';
       if (this.#layout.positions.has(packet.observer.id)) {
         this.#observerWakes.push({ endpoint: packet.observer, color, signature, started: now });
       }
@@ -636,48 +649,43 @@ export class NetgraphRenderer implements ViewportProjector {
       if (prefersReducedMotion()) {
         for (const segment of packet.segments) this.#addResidue(segment.routeId, segment.from.id, segment.to.id, color, signature, now);
       } else {
-        const duration = routeDuration(packet.segments);
-        const weights = segmentTravelWeights(packet.segments);
+        const { duration, weights } = routeTiming(packet.segments);
+        const pulses = graphPulses(packet.segments, weights, duration);
         this.#activeRoutes.push({
-          packet, color, signature, started: now, duration, weights,
-          pulses: graphPulses(packet.segments, weights, duration),
+          packet, color, signature, started: now, duration, weights, pulses,
+          arrivals: graphArrivalTimes(pulses, now),
           completedSegments: 0,
           crossRegion: regionTraffic?.crossRegion ?? false,
           longHaul: regionTraffic?.longHaul ?? false,
         });
       }
-      this.#stage.dataset.lastPacketKind = normalizePacketKind(packet.payloadType);
       this.#stage.dataset.lastPacketHops = String(packet.segments.length);
-      this.#stage.dataset.lastPacketRange = regionTraffic?.longHaul
-        ? 'long-haul'
-        : regionTraffic?.crossRegion ? 'cross-region' : 'local';
+      this.#stage.dataset.lastPacketRange = !regionTraffic ? 'unknown'
+        : regionTraffic.longHaul ? 'long-haul' : regionTraffic.crossRegion ? 'cross-region' : 'local';
     }
     this.#requestMotionFrame();
-    this.#scheduleReducedMotionCleanup();
   }
 
-  preparePacket(packet: PacketView): void {
+  preparePacket(packet: PacketView, store: Pick<LiveStore, 'adjacentRoutes'>): boolean {
     if (packet.mode !== 'route' || packet.segments.every((segment) => (
       this.#layout.positions.has(segment.from.id) && this.#layout.positions.has(segment.to.id)
-    ))) return;
-    const routes = new Map(this.#routesByID);
-    for (const segment of packet.segments) {
-      if (routes.has(segment.routeId)) continue;
-      routes.set(segment.routeId, {
-        id: segment.routeId,
-        fromId: segment.from.id,
-        toId: segment.to.id,
-        packetCount: 1,
-        lastHeard: packet.at,
-        intensity: 0,
-        lastKind: normalizePacketKind(packet.payloadType),
-        traffic: 1,
-      });
+    ))) return false;
+
+    // LiveStore indexes confirmed links immediately, ahead of its route batch.
+    // Retain previous arrivals too, so a second new connection cannot displace
+    // the first while it is still in flight.
+    for (const id of new Set(packet.segments.map(segment => segment.from.id))) {
+      for (const route of store.adjacentRoutes(id)) {
+        if (this.#routesByID.has(route.id)) continue;
+        this.#routesByID.set(route.id, route);
+        this.#addAdjacentRoute(route.fromId, route.id);
+        this.#addAdjacentRoute(route.toId, route.id);
+      }
     }
     this.#baseLayout = extendNetgraphLayout(
       this.#baseLayout,
       [...this.#nodesByID.values()],
-      [...routes.values()],
+      [...this.#routesByID.values()],
       this.#assignedAreas,
     );
     this.#refreshFocus();
@@ -685,7 +693,9 @@ export class NetgraphRenderer implements ViewportProjector {
     this.#residueProjectionDirty = true;
     this.#residueDirty = true;
     this.#nodesDirty = true;
+    if (!this.#initializedView) this.home(false);
     this.#requestStaticDraw();
+    return true;
   }
 
   setPaused(paused: boolean): void {
@@ -695,26 +705,37 @@ export class NetgraphRenderer implements ViewportProjector {
       this.#clearHover();
       if (this.#staticFrame) cancelAnimationFrame(this.#staticFrame);
       this.#staticFrame = 0;
-      this.#gpu.batch.clear(); this.#gpu.flush(this.#width,this.#height,this.#dpr);
-      this.#lastMotionAt = 0;
-      this.#quality.resetSamples();
       this.#clearPointers();
       this.#cancelViewAnimation();
-      this.#activeRoutes = [];
-      this.#observerWakes = [];
-      this.#residue = [];
-      this.#residueDirty = true;
-      this.#regionActivityCues = [];
-      this.#stage.dataset.activeRegionLabels = '0';
-      this.#stage.dataset.activeRegionRoles = '';
-      this.#stage.dataset.activePackets = '0';
-      this.#stage.dataset.residueCount = '0';
-      this.#clearResidueCleanup();
-      if (this.#motionFrame) cancelAnimationFrame(this.#motionFrame);
-      this.#motionFrame = 0;
-      this.#packetContext.clearRect(0, 0, this.#width, this.#height);
-      this.#residueContext.clearRect(0, 0, this.#width, this.#height);
+      this.#clearMotion();
     }
+  }
+
+  #clearMotion(): void {
+    this.#gpu.batch.clear(); this.#gpu.flush(this.#width, this.#height, this.#dpr);
+    this.#lastMotionAt = 0;
+    this.#quality.resetSamples();
+    this.#activeRoutes = [];
+    this.#observerWakes = [];
+    this.#residue = [];
+    this.#residueCacheAt = -Infinity;
+    this.#residueDirty = true;
+    this.#regionActivityCues = [];
+    this.#regionAreasByTag.clear();
+    this.#clearRegionSummary();
+    delete this.#stage.dataset.lastPacketKind;
+    delete this.#stage.dataset.lastPacketHops;
+    delete this.#stage.dataset.lastPacketRange;
+    this.#stage.dataset.activeRegionLabels = '0';
+    this.#stage.dataset.activeRegionRoles = '';
+    this.#stage.dataset.activePackets = '0';
+    this.#stage.dataset.residueCount = '0';
+    this.#stage.dataset.focusedPacketEmphasis = '1';
+    this.#clearResidueCleanup();
+    if (this.#motionFrame) cancelAnimationFrame(this.#motionFrame);
+    this.#motionFrame = 0;
+    this.#packetContext.clearRect(0, 0, this.#width, this.#height);
+    this.#residueContext.clearRect(0, 0, this.#width, this.#height);
   }
 
   project(coordinates: [number, number]): ScreenPoint {
@@ -820,6 +841,11 @@ export class NetgraphRenderer implements ViewportProjector {
     this.#graphCanvas.style.transform = '';
     this.#stage.dataset.staticDrawMs = (performance.now() - started).toFixed(1);
     this.#stage.dataset.renderState = 'idle';
+    if (this.#firstPaintPending) {
+      this.#firstPaintPending = false;
+      this.#stage.dataset.ready = 'true';
+      revealScene(this.#graphCanvas);
+    }
   }
 
   #drawGrid(context: CanvasRenderingContext2D): void {
@@ -1203,6 +1229,8 @@ export class NetgraphRenderer implements ViewportProjector {
 
   #requestMotionFrame(): void {
     if (this.#paused || this.#motionFrame) return;
+    // Incoming traffic or a camera change can bring the next cue forward.
+    this.#clearResidueCleanup();
     this.#motionFrame = requestAnimationFrame(this.#drawMotion);
   }
 
@@ -1219,19 +1247,22 @@ export class NetgraphRenderer implements ViewportProjector {
     context.clearRect(0, 0, this.#width, this.#height);
     this.#gpu.batch.begin(this.#width, this.#height);
     this.#stage.dataset.effectsRenderer = this.#gpu.batch.ready ? 'webgl2' : 'canvas2d';
-    this.#activeRoutes = this.#activeRoutes.filter((route) => now - route.started <= route.duration + DESTINATION_BLOOM_MS);
-    this.#observerWakes = this.#observerWakes.filter((wake) => now - wake.started <= 6_000);
-    const residueCount = this.#residue.length;
-    this.#residue = this.#residue.filter((item) => now - item.addedAt < this.#residueMS());
-    if (residueCount !== this.#residue.length) this.#residueProjectionDirty = true;
+    const lifetime = this.#residueMS();
+    // A delayed frame can cross several handoffs or the entire flight. Record
+    // each confirmed arrival at its scheduled time before retiring the head.
+    for (const route of this.#activeRoutes) this.#recordArrivals(route, now, lifetime);
+    this.#activeRoutes = this.#activeRoutes.filter((route) => now - route.started < route.duration + DESTINATION_BLOOM_MS);
+    this.#observerWakes = this.#observerWakes.filter((wake) => now - wake.started < NODE_WAKE_MS);
+    if (expireDecorations(this.#residue, now, lifetime)) this.#residueProjectionDirty = true;
     this.#regionActivityCues = this.#regionActivityCues.filter((cue) => now < cue.startedAt + cue.duration);
-    this.#drawResidue(context, now);
+    const reduced = prefersReducedMotion();
+    this.#drawResidue(now, reduced);
     this.#stage.dataset.focusedPacketEmphasis = '1';
     const accents = graphAccentQuality(this.#qualityMode(), this.#lowPowerQuery.matches, this.#activeRoutes.length);
     for (const route of this.#activeRoutes) this.#drawActiveRoute(context, route, now, accents);
-    for (const wake of this.#observerWakes) this.#drawObserverWake(context, wake, now);
+    for (const wake of this.#observerWakes) this.#drawObserverWake(context, wake, now, reduced);
     this.#gpu.flush(this.#width, this.#height, ratio);
-    const regionFrames = activeRegionFrames(this.#regionActivityCues, now, prefersReducedMotion());
+    const regionFrames = activeRegionFrames(this.#regionActivityCues, now, reduced);
     const drawnRegionRoles = this.#drawRegionActivity(context, regionFrames);
     this.#stage.dataset.activePackets = String(this.#activeRoutes.length + this.#observerWakes.length);
     this.#stage.dataset.residueCount = String(this.#residue.length);
@@ -1240,7 +1271,7 @@ export class NetgraphRenderer implements ViewportProjector {
     const visibleMotion = drawnRegionRoles.length > 0
       || this.#activeRoutes.some(({ packet }) => packet.segments.some((segment) => this.#pathVisible(this.#routePath(segment.from.id, segment.to.id), 28)))
       || this.#observerWakes.some((wake) => this.#pointVisible(this.#screenPoint(wake.endpoint.id), 48));
-    if (!prefersReducedMotion() && visibleMotion) {
+    if (!reduced && visibleMotion) {
       if (displayPreferences().quality === 'auto' && this.#lastMotionAt && this.#quality.sample(now - this.#lastMotionAt, performance.now() - started)) {
         this.#stage.dataset.qualityMode = this.#qualityMode();
       }
@@ -1249,9 +1280,18 @@ export class NetgraphRenderer implements ViewportProjector {
     } else {
       this.#lastMotionAt = 0;
       this.#quality.resetSamples();
-      this.#scheduleReducedMotionCleanup(now);
+      this.#scheduleMotionCleanup(now);
     }
   };
+
+  #clearRegionSummary(): void {
+    const data = this.#stage.dataset;
+    if (!data.lastRegionTraffic) return;
+    delete data.lastRegionFrom;
+    delete data.lastRegionTo;
+    delete data.lastRegionTraffic;
+    delete data.lastRegionDistanceKm;
+  }
 
   #addRegionTrafficPlan(plan: RegionTrafficPlan): void {
     this.#regionActivityCues = capRegionActivity([...this.#regionActivityCues, ...plan.cues]);
@@ -1329,33 +1369,43 @@ export class NetgraphRenderer implements ViewportProjector {
     return drawnRoles;
   }
 
-  #drawResidue(_context: CanvasRenderingContext2D, now: number): void {
+  #recordArrivals(active: ActiveRoute, now: number, lifetime: number, finish = false): void {
+    while (active.completedSegments < active.arrivals.length) {
+      const arrival = active.arrivals[active.completedSegments]!;
+      if (!finish && arrival > now) break;
+      const segment = active.packet.segments[active.completedSegments++]!;
+      if (now - arrival < lifetime) {
+        this.#addResidue(segment.routeId, segment.from.id, segment.to.id, active.color, active.signature, Math.min(now, arrival));
+      }
+    }
+  }
+
+  #drawResidue(now: number, reduced: boolean): void {
+    if (!this.#residue.length && !this.#residueProjectionDirty && !this.#residueDirty) return;
     const interval = this.#qualityMode() === 'low' ? 500 : this.#qualityMode() === 'balanced' ? 250 : 125;
-    if (shouldRefreshResidueCache(this.#residueCacheAt, now, this.#residueProjectionDirty, prefersReducedMotion() && this.#residueDirty, interval)) {
+    if (shouldRefreshResidueCache(this.#residueCacheAt, now, this.#residueProjectionDirty, reduced && this.#residueDirty, interval)) {
       this.#residueContext.clearRect(0, 0, this.#width, this.#height);
       this.#drawResidueLines(this.#residueContext, now);
-      this.#residueCacheAt = now;
+      this.#residueCacheAt = this.#residue.length ? now : -Infinity;
       this.#residueDirty = false;
       this.#residueProjectionDirty = false;
     }
-    // The compositor retains this separate layer; do not copy a full-screen
-    // canvas into the moving packet layer on every frame in Android WebView.
-    if (prefersReducedMotion()) return;
-    // Residue fades in place; only new packets travel along links.
   }
 
   #drawResidueLines(context: CanvasRenderingContext2D, now: number): void {
     context.save();
     context.lineCap = 'round';
+    const { detail, glow } = displayPreferences();
+    const crowd = detail === 'auto' ? Math.min(1, 24 / Math.max(1, this.#residue.length)) : 1;
+    const ageScale = RESIDUE_MS / Math.max(1, this.#residueMS());
     for (const residue of this.#residue) {
       const path = this.#routePath(residue.fromId, residue.toId);
       if (!this.#pathVisible(path, 12)) continue;
       const age = now - residue.addedAt;
-      const style = residueStyle(age * 45_000 / Math.max(1, this.#residueMS()));
+      const style = residueStyle(age * ageScale);
       context.beginPath();
       this.#appendPath(context, path);
-      const crowd = displayPreferences().detail === 'auto' ? Math.min(1, 24 / Math.max(1, this.#residue.length)) : 1;
-      context.strokeStyle = colorWithAlpha(residue.color, style.bloomOpacity * displayPreferences().glow * crowd);
+      context.strokeStyle = colorWithAlpha(residue.color, style.bloomOpacity * glow * crowd);
       context.lineWidth = style.bloomWidth;
       context.stroke();
       context.strokeStyle = colorWithAlpha(residue.color, style.coreOpacity);
@@ -1367,19 +1417,13 @@ export class NetgraphRenderer implements ViewportProjector {
 
   #drawActiveRoute(context: CanvasRenderingContext2D, active: ActiveRoute, now: number, accents: VisualQuality): void {
     const age = Math.max(0, now - active.started);
-    const motion = routeMotion(active.weights, age, active.duration);
-    while (active.completedSegments < motion.completedSegments) {
-      const segment = active.packet.segments[active.completedSegments];
-      if (segment) this.#addResidue(segment.routeId, segment.from.id, segment.to.id, active.color, active.signature, now);
-      active.completedSegments += 1;
-    }
-
     for (const pulse of active.pulses) {
       if (pulse.start > age) break;
       if (age < pulse.start + pulse.duration) this.#drawStationPulse(context, pulse, active.color, age, accents);
     }
     if (age >= active.duration) return;
 
+    const motion = routeMotion(active.weights, age, active.duration);
     const segment = active.packet.segments[motion.segmentIndex];
     if (!segment) return;
     const path = this.#routePath(segment.from.id, segment.to.id);
@@ -1391,7 +1435,7 @@ export class NetgraphRenderer implements ViewportProjector {
     const emphasis = active.packet.segments.some((hop) => hop.from.id === this.#selectedNodeID || hop.to.id === this.#selectedNodeID || hop.routeId === this.#selectedRouteID) ? 1.3 : 1;
     if (emphasis > 1) this.#stage.dataset.focusedPacketEmphasis = String(emphasis);
     const settings = displayPreferences();
-    const trail = surfaceTrail(path, progress, 68 * settings.trailLength);
+    const trail = surfaceTrail(path, progress, 68 * settings.trailLength, head);
     const glints = accents !== 'low' && effectStrength() > 0;
     if (this.#gpu.batch.packet(trail, head, active.color, active.signature, emphasis)) {
       if (glints) drawTrailGlints(context, this.#gpu.batch, trail, active.color, age, accents, active.packet.seq);
@@ -1458,12 +1502,12 @@ export class NetgraphRenderer implements ViewportProjector {
     context.fill();
   }
 
-  #drawObserverWake(context: CanvasRenderingContext2D, wake: ObserverWake, now: number): void {
+  #drawObserverWake(context: CanvasRenderingContext2D, wake: ObserverWake, now: number, reduced: boolean): void {
     const age = now - wake.started;
     const point = this.#screenPoint(wake.endpoint.id);
     if (!this.#pointVisible(point, 48)) return;
-    const radius = nodeWakeRadius(age, wake.signature, prefersReducedMotion());
-    const life = Math.pow(1 - clamp(age / 6_000, 0, 1), 2);
+    const radius = nodeWakeRadius(age, wake.signature, reduced);
+    const life = Math.pow(1 - clamp(age / NODE_WAKE_MS, 0, 1), 2);
     context.beginPath();
     surfaceArc(context, point, radius);
     context.strokeStyle = colorWithAlpha(wake.color, life * 0.72);
@@ -1475,14 +1519,14 @@ export class NetgraphRenderer implements ViewportProjector {
     // Refresh an existing decorative trail without stacking it to white.
     // Active packet heads and their audio articulations are never coalesced.
     const previous = this.#residue.findIndex((item) => item.routeId === routeId && item.fromId === fromId && item.toId === toId && item.color === color);
-    if (previous >= 0) this.#residue.splice(previous, 1);
+    if (previous >= 0) {
+      if (this.#residue[previous]!.addedAt >= addedAt) return;
+      this.#residue.splice(previous, 1);
+    }
     this.#residue.push({ routeId, fromId, toId, color, signature, addedAt });
-    this.#trimResidue();
+    const limit = this.#lowPowerQuery.matches ? LOW_POWER_MAX_RESIDUE : MAX_RESIDUE;
+    if (this.#residue.length > limit) this.#residue.splice(0, this.#residue.length - limit);
     this.#residueDirty = true;
-  }
-
-  #trimResidue(): void {
-    this.#residue = capNewest(this.#residue, this.#lowPowerQuery.matches ? LOW_POWER_MAX_RESIDUE : MAX_RESIDUE);
   }
 
   #rebuildAdjacency(routes: readonly RouteV2[]): void {
@@ -1499,21 +1543,13 @@ export class NetgraphRenderer implements ViewportProjector {
     this.#adjacentRouteIDs.set(nodeID, routes);
   }
 
-  #scheduleReducedMotionCleanup(now = performance.now()): void {
-    if (this.#residueCleanupTimer) return;
-    const expiries = [
-      ...this.#activeRoutes.map((route) => route.started + route.duration + DESTINATION_BLOOM_MS),
-      ...this.#residue.map((item) => item.addedAt + this.#residueMS()),
-      ...this.#observerWakes.map((wake) => wake.started + 6_000),
-      ...this.#regionActivityCues.map((cue) => cue.startedAt + cue.duration),
-      ...this.#regionActivityCues.filter((cue) => cue.startedAt > now).map((cue) => cue.startedAt),
-    ];
-    if (expiries.length === 0) return;
-    const nextExpiry = Math.min(...expiries, this.#residue.length ? now + 250 : Infinity);
+  #scheduleMotionCleanup(now: number): void {
+    const nextExpiry = nextGraphWake(now, this.#activeRoutes, this.#observerWakes, this.#regionActivityCues, this.#residue, this.#residueMS());
+    if (!Number.isFinite(nextExpiry)) return;
     this.#residueCleanupTimer = window.setTimeout(() => {
       this.#residueCleanupTimer = 0;
       this.#requestMotionFrame();
-    }, Math.max(0, nextExpiry - now) + 20);
+    }, Math.max(0, nextExpiry - performance.now()));
   }
 
   #clearResidueCleanup(): void {
@@ -1764,7 +1800,7 @@ export class NetgraphRenderer implements ViewportProjector {
     const hits: Array<{ id: string; distance: number }> = [];
     const lit = this.#regionLayout.routes ? null : new Set([
       ...this.#residue.map(r => r.routeId),
-      ...this.#activeRoutes.flatMap(a => a.packet.segments.map(s => s.routeId)),
+      ...this.#activeRoutes.map(a => a.packet.segments[a.completedSegments]?.routeId),
     ]);
     for (const route of this.#visible.items) {
       if (lit && !lit.has(route.id)) continue;
@@ -1961,8 +1997,12 @@ export class NetgraphRenderer implements ViewportProjector {
 
   #handleMotionPreference = (): void => {
     this.#stage.dataset.motionMode = prefersReducedMotion() ? 'static' : 'animated';
-    if (prefersReducedMotion()) { this.#activeRoutes = []; this.#cancelViewAnimation(); }
-    else this.#clearResidueCleanup();
+    if (prefersReducedMotion()) {
+      const now = performance.now(), lifetime = this.#residueMS();
+      for (const route of this.#activeRoutes) this.#recordArrivals(route, now, lifetime, true);
+      this.#activeRoutes = [];
+      this.#cancelViewAnimation();
+    }
     this.#requestMotionFrame();
   };
 }

@@ -229,3 +229,28 @@ test('Follow skips a noisy node, persists across views and allows undo', async (
   await visualPacket(page, 2, 'Advert');
   await expect(card).toContainText('Advert');
 });
+
+for (const path of ['/', '/terminal/', '/netgraph/']) test(`snapshot replacement clears old Follow and motion on ${path}`, async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'Shared synthetic stream recovery');
+  await visualFixture(page, 9);
+  await page.goto(path);
+  const html = page.locator('html');
+  await expect(html).toHaveAttribute('data-fixture-stream', 'ready');
+  if (path === '/netgraph/') await expect(page.locator('#netgraph-stage')).toHaveAttribute('data-ready', 'true');
+  else await expect(page.locator('#map')).toHaveAttribute('data-render-state', 'idle');
+  await page.locator('#follow-button').click();
+  const card = page.locator('#follow-card');
+  await visualPacket(page, 1, 'Text');
+  await expect(card).toContainText('Text');
+  await visualPacket(page, 2, 'Advert');
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('visual-hello', { detail: { bootId: 'new-session', seq: 0 } })));
+  await expect(html).toHaveAttribute('data-fixture-streams-opened', '2');
+  await expect(html).toHaveAttribute('data-fixture-streams-active', '1');
+  await expect(card.locator('.follow-copy')).toContainText('Waiting for activity');
+  await expect(card.locator('output')).toBeEmpty();
+  const effects = page.locator(path === '/netgraph/' ? '#netgraph-stage' : '#packet-canvas');
+  await expect(effects).toHaveAttribute('data-residue-count', '0');
+  await expect(effects).toHaveAttribute(path === '/netgraph/' ? 'data-active-packets' : 'data-active-count', '0');
+  await visualPacket(page, 1, 'Trace');
+  await expect(card.locator('.follow-copy')).toContainText('Trace');
+});

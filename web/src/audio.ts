@@ -2,7 +2,7 @@ import { browserStorage } from './browserStorage';
 import { stableHash } from './trafficVisuals';
 import { isSoundScene, SOUND_SCENES as SCENES, type SoundScene } from './soundScenes';
 import { surfacePathPoint, type SurfacePoint } from './terrainProjection';
-import { routeDuration, segmentNearViewport, segmentTravelWeights } from './packetAnimator';
+import { routeTiming, segmentNearViewport } from './packetAnimator';
 import type { EndpointV2, PacketView } from './types';
 import type { PacketKind } from './trafficVisuals';
 export { isSoundScene, type SoundScene } from './soundScenes';
@@ -166,10 +166,7 @@ export function routeSoundPlan(
   const projectEndpoint = (endpoint: EndpointV2): { x: number; y: number } => (
     projector.projectEndpoint?.(endpoint) ?? projector.project([endpoint.lng, endpoint.lat])
   );
-  const projected: Array<readonly SurfacePoint[]> = packet.segments.map((segment) => projector.projectSegment?.(segment)
-    ?? [projectEndpoint(segment.from), projectEndpoint(segment.to)]);
-  const weights = segmentTravelWeights(packet.segments);
-  const totalDuration = routeDuration(packet.segments);
+  const { weights, duration: totalDuration } = routeTiming(packet.segments);
   const voice = VOICES[packet.payloadType] ?? VOICES.Other;
   const sceneProfile = SCENES[scene];
   const characterProfile = CHARACTERS[character];
@@ -178,11 +175,19 @@ export function routeSoundPlan(
 
   return packet.segments.flatMap((segment, index) => {
     const weight = weights[index] ?? 1 / packet.segments.length;
-    const screen = projected[index]!;
+    const screen: readonly SurfacePoint[] = projector.projectSegment?.(segment)
+      ?? [projectEndpoint(segment.from), projectEndpoint(segment.to)];
     const startMS = Math.round(elapsed);
     elapsed += totalDuration * weight;
-    if (!screen.some((point, index) => index > 0 && !point.breakBefore && segmentIntersectsViewport(screen[index - 1]!, point, width, height))) return [];
-    const midpointX = surfacePathPoint(screen, 0.5).x;
+    const visibleEdge = screen.findIndex((point, i) => i > 0 && !point.breakBefore
+      && segmentIntersectsViewport(screen[i - 1]!, point, width, height));
+    if (visibleEdge < 0) return [];
+    // When the midpoint is clipped, pan from an actual visible edge. Keep one
+    // note at the original hop time, regardless of how many pieces survive.
+    const midpoint = surfacePathPoint(screen, 0.5);
+    const midpointX = midpoint.visible === false
+      ? (screen[visibleEdge - 1]!.x + screen[visibleEdge]!.x) / 2
+      : midpoint.x;
     const step = (phraseSeed + stableHash(`${segment.from.id}|${segment.to.id}`) + index * 2) % voice.intervals.length;
     const variation = stableHash(`${packet.id}|${segment.routeId}|${index}|${scene}`) % sceneProfile.harmonics.length;
     const octave = index >= voice.intervals.length ? 12 : 0;

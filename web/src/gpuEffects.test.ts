@@ -59,6 +59,22 @@ it('keeps date-line breaks and fades the trail without partially emitting an ove
   batch.clear(); expect(batch.hasInk).toBe(false); batch.dispose();
 });
 
+it('never draws a trail or echo through a hidden sample', () => {
+  const capture = graphics(), batch = new GPUEffects();
+  batch.initialize(capture.gl);
+  batch.begin(100, 100);
+  const hidden = { x: 40, y: 10, visible: false };
+  const head = { x: 80, y: 10 };
+  expect(batch.disc(hidden, 5, '#4080c0', .6)).toBe(false);
+  expect(batch.packet([hidden], hidden, '#4080c0', 'echo')).toBe(false);
+  expect(batch.hasInk).toBe(false);
+  expect(batch.packet([{ x: 0, y: 10 }, hidden, head], head, '#4080c0', 'echo')).toBe(true);
+  batch.draw();
+  // Glow, outline, core and highlight only.
+  expect(capture.count()).toBe(24);
+  batch.dispose();
+});
+
 it.skipIf(!import.meta.env.VITE_CARTOLITE_GPU_BASELINE)('reports baseline/candidate packet-batch construction on the same runner', async () => {
   // CI materializes the immutable release module and removes it before the build.
   // This measures CPU geometry preparation, not GPU throughput or whole-page FPS.

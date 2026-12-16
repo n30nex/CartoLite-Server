@@ -3,7 +3,7 @@ import type { PacketAnimator } from './packetAnimator';
 import { browserStorage } from './browserStorage';
 import { applyDisplayChrome, displayPreferences, DISPLAY_EVENT, effectStrength, prefersReducedMotion, setDisplayColors } from './displayPreferences';
 import { terminalGraphics } from './terminalGraphics';
-import { characterCells } from './terminalGrid';
+import { characterCells, terminalFrameSampler, terminalGridGeometry } from './terminalGrid';
 import { loadTerminal, TERMINAL_FONTS, TERMINAL_KEY, TERMINAL_LEGACY_KEY, shade, terminalNeedsRecovery } from './terminalProfile';
 import { terminalControls } from './terminalControls';
 import './terminal.css';
@@ -29,7 +29,7 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
   let preferences = loadTerminal(browserStorage());
   const originalPaint = new Map<string, { layer: string; property: string; value: Parameters<typeof map.setPaintProperty>[2] }>();
   let labelLayers: string[] = [];
-  let disposed = false, failed = false, lastPacket = 0;
+  let disposed = false, failed = false;
   const canvas = document.createElement('canvas'), effects = document.createElement('canvas');
   canvas.id = 'terminal-map'; effects.id = 'terminal-packets';
   for (const element of [canvas, effects]) { element.className = 'terminal-canvas'; element.setAttribute('aria-hidden', 'true'); host.after(element); }
@@ -65,7 +65,7 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
   let liveColours = packetColours();
   let packets: ReturnType<typeof characterCells> | undefined;
   let loadedFont = '';
-  let grid: { width: number; height: number; size: number; cw: number; ch: number } | undefined;
+  let grid: { width: number; height: number; size: number } & ReturnType<typeof terminalGridGeometry> | undefined;
   let palette = new Float32Array(0);
   const sync = () => {
     grid = undefined;
@@ -86,7 +86,7 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
         .then(()=>{if(!disposed && !failed && nextFont===loadedFont){grid=undefined;capture.refreshFont();}}).catch(()=>{ /* System fallback remains usable. */ });
     }
     fx.clearRect(0,0,effects.width,effects.height);
-    lastPacket=0;
+    sampler.reset();
     schedule();
   };
   const storage = (event: StorageEvent) => {
@@ -133,17 +133,17 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
       if (Math.ceil(width/cw)*Math.ceil(height/ch) <= 16000) break;
       size++;
     } while (size < 128);
-    grid = { width, height, size, cw, ch };
+    grid = { width, height, size, ...terminalGridGeometry(width, height, cw, ch) };
     return grid;
   }
 
   function draw(source: HTMLCanvasElement, target: HTMLCanvasElement, ctx: CanvasRenderingContext2D) {
-    const { width, height, size, cw, ch } = dimensions(), dpr = Math.min(devicePixelRatio || 1, 2);
+    const { width, height, size, cw, ch, columns, rows } = dimensions(), dpr = Math.min(devicePixelRatio || 1, 2);
     if (!width || !height || !source.width || !source.height) return;
     if (target.width !== Math.ceil(width * dpr) || target.height !== Math.ceil(height * dpr)) { target.width = Math.ceil(width * dpr); target.height = Math.ceil(height * dpr); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    const sw = Math.ceil(width / cw) * 2, sh = Math.ceil(height / ch) * 4;
+    const sw = columns * 2, sh = rows * 4;
     if (sample.width !== sw || sample.height !== sh) {
       sample.width = sw;
       sample.height = sh;
@@ -232,6 +232,7 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
 
   function fail() {
     if (failed || disposed) return;
+    sampler.reset();
     failed = true; root.dataset.terminalFallback = 'true'; notice.hidden = false;
     delete root.dataset.terminal; delete root.dataset.terminalRecovery;
     fx.clearRect(0, 0, effects.width, effects.height);
@@ -318,11 +319,11 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
     paint();
   }
   const capture = terminalGraphics(map, () => {
-    const { width, height, cw, ch } = dimensions();
-    return { columns: Math.max(1,Math.ceil(width/cw)), rows: Math.max(1,Math.ceil(height/ch)), mode:['braille','ascii','blocks','cell'].indexOf(preferences.glyphs),
+    const { columns, rows } = dimensions();
+    return { columns, rows, mode:['braille','ascii','blocks','cell'].indexOf(preferences.glyphs),
       colors:palette,brightness:preferences.mapBrightness,font:font(32) };
   }, paint, fail, () => !disposed && !failed && !document.hidden);
-  const visibility = () => { if (document.hidden) capture.suspend(); else { style(); schedule(); } };
+  const visibility = () => { if (document.hidden) { sampler.reset(); capture.suspend(); } else { style(); schedule(); } };
   // Appearance/terrain can finish loading while the camera or feed keeps the
   // map busy. Do not wait for idle to reapply the encoded cartographic colours.
   const ensureStyle = () => {
@@ -341,29 +342,31 @@ export function mountTerminal(view: LiveMap, animator: PacketAnimator): () => vo
   map.on('render', ensureStyle);
   map.on('webglcontextrestored', restored);
   document.addEventListener('visibilitychange', visibility);
+  const sampler = terminalFrameSampler<HTMLCanvasElement>(source => {
+    if (disposed || failed || document.hidden) return;
+    try { draw(source, effects, fx); } catch { fail(); }
+  });
   animator.setFrameSink(source => {
     if (!source) {
+      sampler.reset();
       fx.clearRect(0, 0, effects.width, effects.height);
       effects.dataset.cells = '0';
       packets = undefined;
-      lastPacket = 0;
       return;
     }
     if (failed || document.hidden) return;
-    const now = performance.now();
-    if (now - lastPacket < 40 && (source.dataset.activeCount !== '0' || source.dataset.residueCount !== '0')) return;
-    try {
-      if(preferences.traffic==='smooth') {
-        // Show the original canvas directly: no full-screen copy or second clock.
-        effects.dataset.cells=source.dataset.activeCount??'0';effects.dataset.glow='0';
-      } else draw(source, effects, fx);
-      lastPacket = now;
-    } catch { fail(); }
+    if (preferences.traffic === 'smooth') {
+      // Show the original canvas directly, without a full-screen copy.
+      effects.dataset.cells = source.dataset.activeCount ?? '0';
+      effects.dataset.glow = '0';
+      return;
+    }
+    sampler.sample(source, source.dataset.activeCount === '0' && source.dataset.residueCount === '0');
   });
   sync(); style();
   const destroy = () => {
     if (disposed) return;
-    disposed = true; capture.destroy(); animator.setFrameSink(undefined);
+    disposed = true; sampler.reset(); capture.destroy(); animator.setFrameSink(undefined);
     host.removeEventListener('cartolite-layers-ready', style);
     map.off('load', style); map.off('style.load',style);map.off('idle', style);
     map.off('render', ensureStyle);

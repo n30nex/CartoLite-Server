@@ -105,6 +105,7 @@ type OperationalStats struct {
 }
 
 type privateNode struct {
+	publicID      string
 	Region        string  `json:"region"`
 	Key           string  `json:"key"`
 	Label         string  `json:"label"`

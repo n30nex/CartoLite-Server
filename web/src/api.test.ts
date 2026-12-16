@@ -15,6 +15,8 @@ const initial: StateV2 = {
 
 class MockEventSource extends EventTarget {
   static instances: MockEventSource[] = [];
+  static CONNECTING = 0;
+  static OPEN = 1;
   static CLOSED = 2;
   readyState = 0;
   readonly url: string;
@@ -108,6 +110,67 @@ describe('LiveFeed recovery', () => {
     document.dispatchEvent(new Event('visibilitychange'));
     await settle();
     expect(MockEventSource.instances).toHaveLength(2);
+  });
+
+  it('keeps the fresh stream when an online signal follows a completed visibility recovery', async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const recover = vi.fn(async () => ({ ...initial, seq: 40 }));
+    const feed = new LiveFeed(initial, handlers({ recover }));
+    feed.start();
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await settle();
+    const fresh = MockEventSource.instances[1]!;
+    await vi.advanceTimersByTimeAsync(180);
+    await feed.resume();
+    await feed.resume();
+    expect(fresh.closed).toBe(false);
+    fresh.readyState = MockEventSource.OPEN;
+    fresh.onopen?.(new Event('open'));
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(recover).toHaveBeenCalledOnce();
+    expect(MockEventSource.instances).toHaveLength(2);
+    feed.stop();
+  });
+
+  it('bounds wakeups by a single deadline and cancels the check on stop', async () => {
+    vi.useFakeTimers();
+    const recover = vi.fn(async () => initial);
+    const feed = new LiveFeed(initial, handlers({ recover }));
+    feed.start();
+    await feed.resume();
+    const stalled = MockEventSource.instances[1]!;
+    await feed.resume();
+    await vi.advanceTimersByTimeAsync(999);
+    await feed.resume();
+    expect(stalled.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(stalled.closed).toBe(true);
+    expect(recover).toHaveBeenCalledTimes(2);
+    await feed.resume();
+    feed.stop();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(recover).toHaveBeenCalledTimes(2);
+  });
+
+  it('recovers promptly when a fresh stream fails during a delayed wakeup', async () => {
+    vi.useFakeTimers();
+    const recover = vi.fn(async () => initial);
+    const feed = new LiveFeed(initial, handlers({ recover }));
+    feed.start();
+    await feed.resume();
+    const fresh = MockEventSource.instances[1]!;
+    await feed.resume();
+    fresh.onerror?.(new Event('error'));
+    await settle();
+    expect(fresh.closed).toBe(true);
+    expect(recover).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(recover).toHaveBeenCalledTimes(2);
+    feed.stop();
   });
 
   it('defers hidden startup and cancels retry work until the page is visible', async () => {

@@ -1,3 +1,4 @@
+import { revealSubject } from './sceneMotion';
 import { confirmControl, setControlState } from './controlSignals';
 import { mountFollowIgnore } from './followControls';
 import { isFrench, LANGUAGE_EVENT, refreshLanguage, setCopy, t } from './language';
@@ -401,19 +402,19 @@ async function start(): Promise<void> {
       renderNodeSearch();
       nodeSearch.focus();
     });
-    document.addEventListener('visibilitychange', () => {
-      animator?.setPaused(document.hidden || !uiPreferences.livePackets);
-      sonifier?.setPaused(document.hidden || !uiPreferences.livePackets);
-      if (document.hidden) {
+    const syncVisibility = (hidden: boolean) => {
+      animator?.setPaused(hidden || !uiPreferences.livePackets);
+      sonifier?.setPaused(hidden || !uiPreferences.livePackets);
+      if (hidden) {
         pauseLiveFollow();
         releaseScreenAwake();
         return;
       }
       void requestScreenAwake();
-    });
-    window.addEventListener('pageshow', (event) => {
-      if (event.persisted) void requestScreenAwake();
-    });
+    };
+    document.addEventListener('visibilitychange', () => syncVisibility(document.hidden));
+    window.addEventListener('pagehide', event => { if (event.persisted) syncVisibility(true); });
+    window.addEventListener('pageshow', event => { if (event.persisted) syncVisibility(document.hidden); });
     window.addEventListener('online', () => {
       void requestScreenAwake();
       void feed?.resume();
@@ -490,8 +491,13 @@ async function start(): Promise<void> {
 
     const tickFollow = (): void => {
       if (!liveFollow || document.hidden) return;
-      if (held) { followCard.dataset.state = 'held'; followState.textContent = t('Held · continue when ready'); return; }
-      followCard.dataset.state = 'following';
+      const state = held ? 'held' : 'following';
+      if (followCard.dataset.state !== state) followCard.dataset.state = state;
+      if (held) {
+        const label = t('Held · continue when ready');
+        if (followState.textContent !== label) followState.textContent = label;
+        return;
+      }
       const now = performance.now();
       const packet = followQueue.take(now);
       if (packet && followsScope(packet, followScope)) {
@@ -499,6 +505,7 @@ async function start(): Promise<void> {
         const summary = followSummary(packet);
         followTitle.textContent = summary.title;
         followDetail.textContent = summary.detail;
+        revealSubject(followCard);
         followCard.dataset.packetAt = String(packet.at);
         followCard.dataset.packetKind = normalizePacketKind(packet.payloadType);
         liveMap.showFollowPacket(packet);
@@ -506,9 +513,11 @@ async function start(): Promise<void> {
       }
       const remaining = followQueue.remaining(now);
       if (remaining === 0 && followCard.dataset.packetAt) clearFollowActivity();
-      followCountdown.value = remaining > 0 ? `${remaining}s` : '';
-      followProgress.value = remaining;
-      followState.textContent = t(remaining > 0 ? 'Next activity in' : 'Waiting for new activity');
+      const countdown = remaining > 0 ? String(remaining) + 's' : '';
+      const status = t(remaining > 0 ? 'Next activity in' : 'Waiting for new activity');
+      if (followCountdown.value !== countdown) followCountdown.value = countdown;
+      if (followProgress.value !== remaining) followProgress.value = remaining;
+      if (followState.textContent !== status) followState.textContent = status;
     };
 
     const queueLiveFollow = (packet: PacketView): void => {
@@ -705,7 +714,23 @@ async function start(): Promise<void> {
       async recover(signal) {
         const snapshot = await fetchState(signal);
         if (signal.aborted) return snapshot;
+        // A new snapshot invalidates delayed hops, notes and Follow subjects.
+        // Keep the user's scope, ignore list, camera and Hold preference.
+        liveAnimator.setPaused(true);
+        routeSonifier.setPaused(true);
+        signalBadge.resetActivity();
+        followQueue.clear();
+        followQueue.setHeld(held, performance.now());
+        if (liveFollow && currentFollowPacket) liveMap.map.stop();
+        if (currentFollowPacket) clearFollowActivity();
+        delete appElement.dataset.followInspect;
+        followCountdown.value = '';
+        followProgress.value = 0;
         liveStore.replace(snapshot);
+        tickFollow();
+        const paused = document.hidden || !uiPreferences.livePackets;
+        liveAnimator.setPaused(paused);
+        routeSonifier.setPaused(paused);
         updatedAt = snapshot.status.lastPacketAt ?? 0;
         lastUpdate.textContent = formatUpdate(updatedAt);
         return snapshot;

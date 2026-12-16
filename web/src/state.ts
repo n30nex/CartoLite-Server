@@ -84,6 +84,11 @@ export class LiveStore {
     const index = this.#nodeIndexes.get(node.id);
     const previous = index === undefined ? undefined : this.#current.nodes[index];
     const moved = !previous || previous.lat !== node.lat || previous.lng !== node.lng;
+    if (!moved && previous.label === node.label && previous.role === node.role
+      && previous.observer === node.observer && previous.lastSeen === node.lastSeen) {
+      this.advance(seq);
+      return;
+    }
     const nodes = [...this.#current.nodes];
     if (index !== undefined) nodes[index] = node;
     else {
@@ -110,10 +115,17 @@ export class LiveStore {
     // Resolve every endpoint before touching route counts or scheduling a batch.
     // An incomplete packet must not leave a partial or dangling connection.
     const resolved: RouteSegmentView[] = [];
+    // Route IDs identify undirected links. Validate new IDs inside the
+    // packet too, before any hop can update the pending adjacency index.
+    const fresh = packet.segments.length > 1 ? new Map<string, { fromId: string; toId: string }>() : undefined;
     for (const segment of packet.segments) {
       const from = this.get(segment.fromId);
       const to = this.get(segment.toId);
-      if (!from || !to) return null;
+      if (!from || !to || from.id === to.id) return null;
+      const known = this.#pendingRoutes.get(segment.routeId) ?? this.#routeByID(segment.routeId) ?? fresh?.get(segment.routeId);
+      if (!known) fresh?.set(segment.routeId, segment);
+      else if (!(known.fromId === from.id && known.toId === to.id)
+        && !(known.fromId === to.id && known.toId === from.id)) return null;
       resolved.push({ routeId: segment.routeId, from: endpoint(from), to: endpoint(to) });
     }
     for (const segment of packet.segments) {
@@ -121,16 +133,22 @@ export class LiveStore {
       const packetCount = (existing?.packetCount ?? 0) + 1;
       const previousLastHeard = existing?.lastHeard ?? 0;
       const isNewest = packet.at >= previousLastHeard;
-      this.#queueRoute({
+      // Keep historical geometry stable. Only the live view has direction.
+      const route: RouteV2 = {
         id: segment.routeId,
-        fromId: segment.fromId,
-        toId: segment.toId,
+        fromId: existing?.fromId ?? segment.fromId,
+        toId: existing?.toId ?? segment.toId,
         packetCount,
         lastHeard: Math.max(previousLastHeard, packet.at),
         intensity: routeIntensity(packetCount),
         lastKind: isNewest ? normalizePacketKind(packet.payloadType) : existing?.lastKind ?? 'Other',
         traffic: routeTrafficAfterPacket(existing?.traffic ?? 0, previousLastHeard, packet.at)
-      });
+      };
+      if (!existing) this.#indexRoute(route);
+      this.#pendingRoutes.set(route.id, route);
+    }
+    if (this.#routeTimer === undefined) {
+      this.#routeTimer = window.setTimeout(() => this.#flushRoutes(), ROUTE_BATCH_MS);
     }
     return { ...packet, segments: resolved };
   }
@@ -157,18 +175,6 @@ export class LiveStore {
   #routeByID(id: string): RouteV2 | undefined {
     const index = this.#routeIndexes.get(id);
     return index === undefined ? undefined : this.#current.routes[index];
-  }
-
-  #queueRoute(route: RouteV2): void {
-    const previous = this.#pendingRoutes.get(route.id) ?? this.#routeByID(route.id);
-    if (!previous || previous.fromId !== route.fromId || previous.toId !== route.toId) {
-      if (previous) this.#unindexRoute(previous);
-      this.#indexRoute(route);
-    }
-    this.#pendingRoutes.set(route.id, route);
-    if (this.#routeTimer === undefined) {
-      this.#routeTimer = window.setTimeout(() => this.#flushRoutes(), ROUTE_BATCH_MS);
-    }
   }
 
   #flushRoutes(): void {
@@ -211,14 +217,6 @@ export class LiveStore {
         this.#nodeRoutes.set(nodeID, routes);
       }
       routes.add(route.id);
-    }
-  }
-
-  #unindexRoute(route: RouteV2): void {
-    for (const nodeID of [route.fromId, route.toId]) {
-      const routes = this.#nodeRoutes.get(nodeID);
-      routes?.delete(route.id);
-      if (routes?.size === 0) this.#nodeRoutes.delete(nodeID);
     }
   }
 
@@ -266,7 +264,7 @@ export function validPacket(packet: PacketEventV2): boolean {
   return packet.mode === 'route' && Array.isArray(packet.segments) && packet.segments.length > 0
     && packet.segments.every(segment => typeof segment?.routeId === 'string' && !!segment.routeId
       && typeof segment.fromId === 'string' && !!segment.fromId
-      && typeof segment.toId === 'string' && !!segment.toId);
+      && typeof segment.toId === 'string' && !!segment.toId && segment.fromId !== segment.toId);
 }
 
 function validRoute(route: RouteV2): boolean {
@@ -276,6 +274,7 @@ function validRoute(route: RouteV2): boolean {
     && route.fromId.length > 0
     && typeof route.toId === 'string'
     && route.toId.length > 0
+    && route.fromId !== route.toId
     && Number.isSafeInteger(route.packetCount)
     && route.packetCount >= 1
     && Number.isFinite(route.lastHeard)

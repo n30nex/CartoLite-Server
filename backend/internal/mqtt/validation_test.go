@@ -59,6 +59,34 @@ func TestFractionalNodeTypesCannotBecomeForwarders(t *testing.T) {
 	}
 }
 
+func TestBrokenEnvelopeCannotBeParsedAsBareHex(t *testing.T) {
+	const topic = "meshcore/YKF/AA112233/packets"
+	for _, body := range []string{`{"raw":"2D01AA"`, `["2D01AA"]`, `"2D01AA`} {
+		if _, err := Normalize(topic, []byte(body), time.Now()); err == nil {
+			t.Fatal("JSON envelope was misinterpreted as a raw frame")
+		}
+	}
+	for _, body := range []string{"2D:01-AA", `"2D:01-AA"`} {
+		if m, err := Normalize(topic, []byte(body), time.Now()); err != nil || m.RawHex != "2D:01-AA" {
+			t.Fatal("bare or quoted hex compatibility was lost")
+		}
+	}
+}
+
+type deniedMessage struct{ retainedTestMessage }
+
+func (deniedMessage) Payload() []byte {
+	panic("denied topic must not decode an MQTT envelope")
+}
+
+func TestRegionAdmissionPrecedesEnvelopeParsing(t *testing.T) {
+	client := NewClient(ClientConfig{Regions: map[string]struct{}{"OTHER": {}}}, nil, nil, nil)
+	client.onMessage(nil, deniedMessage{})
+	if status := client.Status(); status.DeniedRegions != 1 || status.Malformed != 0 {
+		t.Fatal("denied topic did not stop at the region allowlist")
+	}
+}
+
 func TestMQTTEnvelopeSizeIsBoundedBeforeNormalization(t *testing.T) {
 	topic := "meshcore/YKF/AA112233/packets"
 	for _, oversized := range []string{

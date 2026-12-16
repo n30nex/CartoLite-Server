@@ -771,6 +771,7 @@ describe('render readiness under continuous traffic', () => {
       let pointsReady = false;
       const firstSource = vi.fn(() => 'node-clusters');
       view.firstStationSource = firstSource;
+      view.map.getCanvas = () => document.createElement('canvas');
       view.map.isSourceLoaded = (id: string) => id === 'node-clusters' ? pointsReady : sourceLoaded;
       view.markRendering(['regions']);
       expect(frames).toHaveLength(0);

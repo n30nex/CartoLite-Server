@@ -75,3 +75,13 @@ it('keeps accurate totals in reduced motion, low quality and live-layer off mode
   expect(vi.getTimerCount()).toBe(0);
   expect(document.querySelector('.signal-tally')).toBeNull();
 });
+
+it('parks stale activity on a replacement snapshot while preserving the session tally', () => {
+  badge.receive('Trace');
+  badge.receive('Text');
+  badge.resetActivity();
+  expect(tally.dataset.total).toBe('2');
+  expect(tally.dataset.sweeping).toBe('false');
+  expect(document.getElementById('traffic-meter')!.dataset.level).toBe('0');
+  expect(vi.getTimerCount()).toBe(0);
+});

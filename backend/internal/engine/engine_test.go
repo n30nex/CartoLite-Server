@@ -229,7 +229,8 @@ func TestDistanceGateAndTraceException(t *testing.T) {
 	if len(state.routes) != 0 {
 		t.Fatal("long unverified non-trace edge was accepted")
 	}
-	base.RawHex = packetHex(meshcore.PayloadTrace, 1, 0xaa, 0xbb)
+	// Direct TRACE, two SNR samples, a nine-byte header and two traversed hashes.
+	base.RawHex = "26021122" + "000000000000000000" + "AABB"
 	state.process(base)
 	if len(state.routes) != 1 {
 		t.Fatal("long trace edge with explicit trace evidence was rejected")

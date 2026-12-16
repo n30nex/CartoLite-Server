@@ -5,7 +5,7 @@ import { stableHash as stableVisualHash } from './trafficVisuals';
 import { canvasColorWithAlpha as withAlpha, displayColor, displayPreferences, displayResidueAge, lightScene, lineDash, residueLifetime, prefersReducedMotion, effectStrength } from './displayPreferences';
 import type * as maplibregl from 'maplibre-gl';
 import type { EndpointV2, ObserverPacketEventV2, PacketView, RoutePacketView, RouteSegmentView } from './types';
-import { TerrainProjector, surfaceArc, surfacePathPoint, surfaceTrail, traceSurfacePath, type SurfacePoint } from './terrainProjection';
+import { TerrainProjector, surfaceArc, surfacePathPoint, surfaceTrail, traceSurfacePath, visibleSample, type SurfacePoint } from './terrainProjection';
 import {
   normalizePacketKind,
   packetSignature,
@@ -50,6 +50,16 @@ export interface StationPulse {
   duration: number;
 }
 
+function sharesRelay(previous: RouteSegmentView | undefined, next: RouteSegmentView | undefined): boolean {
+  return !!previous && !!next && previous.to.id === next.from.id
+    && previous.to.lat === next.from.lat && previous.to.lng === next.from.lng;
+}
+
+/** End-to-end cues require a continuous chain of confirmed hops. */
+export function continuousRoute(segments: readonly RouteSegmentView[]): boolean {
+  return segments.length > 0 && segments.every((segment, i) => i === 0 || sharesRelay(segments[i - 1], segment));
+}
+
 // Schedule once on receipt against the same geographical weights as routeMotion.
 // A gap between confirmed sections gets separate arrival and source cues.
 export function stationPulses(segments: readonly RouteSegmentView[], weights: readonly number[], duration: number): StationPulse[] {
@@ -57,11 +67,11 @@ export function stationPulses(segments: readonly RouteSegmentView[], weights: re
   let boundary = 0;
   for (let i = 0; i < segments.length; i++) {
     const { from, to } = segments[i]!;
-    if (segments[i - 1]?.to.id !== from.id) {
+    if (!sharesRelay(segments[i - 1], segments[i])) {
       pulses.push({ nodeID: from.id, endpoint: from, kind: 'source', start: boundary * duration, duration: SOURCE_IGNITION_MS });
     }
     boundary += weights[i]!;
-    const relay = segments[i + 1]?.from.id === to.id;
+    const relay = sharesRelay(segments[i], segments[i + 1]);
     pulses.push({
       nodeID: to.id, endpoint: to, kind: relay ? 'relay' : 'arrival',
       start: i === segments.length - 1 ? duration : boundary * duration,
@@ -83,7 +93,7 @@ interface ActiveRoute {
   glintSeed: number;
   completedSegments: number;
   longHaul: boolean;
-  staticMotion?: RouteMotion;
+  motion: RouteMotion;
   staticOnly?: boolean;
 }
 
@@ -160,7 +170,7 @@ export function geographicDistanceKm(from: EndpointV2, to: EndpointV2): number {
 }
 
 export function packetEndpointDistanceKm(packet: PacketView): number {
-  if (packet.mode !== 'route' || packet.segments.length === 0) return 0;
+  if (packet.mode !== 'route' || !continuousRoute(packet.segments)) return 0;
   const first = packet.segments[0]!;
   const last = packet.segments[packet.segments.length - 1]!;
   return geographicDistanceKm(first.from, last.to);
@@ -171,13 +181,23 @@ export function potentialLongHaulPacket(packet: PacketView): boolean {
 }
 
 export function segmentTravelWeights(segments: readonly RouteSegmentView[]): number[] {
-  if (segments.length === 0) return [];
-  const distances = segments.map((segment) => {
+  return routeTiming(segments).weights;
+}
+
+/** Measure each hop once. The spacing floor applies only to relative travel time. */
+export function routeTiming(segments: readonly RouteSegmentView[]): { weights: number[]; duration: number } {
+  const weights: number[] = [];
+  let totalKm = 0;
+  let totalWeight = 0;
+  for (const segment of segments) {
     const distance = geographicDistanceKm(segment.from, segment.to);
-    return Number.isFinite(distance) ? Math.max(MIN_SEGMENT_KM, distance) : MIN_SEGMENT_KM;
-  });
-  const total = distances.reduce((sum, distance) => sum + distance, 0);
-  return distances.map((distance) => distance / total);
+    const weight = Number.isFinite(distance) ? Math.max(MIN_SEGMENT_KM, distance) : MIN_SEGMENT_KM;
+    totalKm += distance;
+    totalWeight += weight;
+    weights.push(weight);
+  }
+  for (let i = 0; i < weights.length; i++) weights[i] = weights[i]! / totalWeight;
+  return { weights, duration: segments.length ? packetDuration(segments.length, totalKm) : 0 };
 }
 
 export function routeDistanceKm(segments: readonly RouteSegmentView[]): number {
@@ -227,7 +247,8 @@ export function segmentNearViewport(
   height: number,
   margin = Math.max(width, height) * 0.25
 ): boolean {
-  return Math.max(from.x, to.x) >= -margin
+  return visibleSample(from) && visibleSample(to)
+    && Math.max(from.x, to.x) >= -margin
     && Math.min(from.x, to.x) <= width + margin
     && Math.max(from.y, to.y) >= -margin
     && Math.min(from.y, to.y) <= height + margin;
@@ -315,6 +336,20 @@ export function capNewest<T>(items: readonly T[], limit: number): T[] {
   return kept === 0 ? [] : items.slice(-kept);
 }
 
+/** Hops can land out of order. Compact only once an item actually expires. */
+export function expireDecorations<T extends { addedAt: number }>(items: T[], now: number, lifetime: number): boolean {
+  let kept = 0;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i]!;
+    if (now - item.addedAt >= lifetime) continue;
+    if (kept !== i) items[kept] = item;
+    kept++;
+  }
+  if (kept === items.length) return false;
+  items.length = kept;
+  return true;
+}
+
 // Native private members keep renderer internals minifiable without renaming public/browser APIs.
 export class PacketAnimator {
   readonly projection: TerrainProjector;
@@ -373,17 +408,17 @@ export class PacketAnimator {
 
   add(packet: PacketView, emphasis: PacketAnimationEmphasis = {}): void {
     if (this.#paused || !this.#packetNearViewport(packet)) return;
+    const longHaul = !!emphasis.longHaul && packet.mode === 'route' && continuousRoute(packet.segments);
     const color = payloadColor(packet.payloadType);
     const kind = normalizePacketKind(packet.payloadType);
     const signature = packetSignature(packet.payloadType);
     const started = performance.now();
     this.canvas.dataset.lastPacketKind = kind;
     this.canvas.dataset.lastSignature = signature;
-    this.canvas.dataset.lastPacketRange = emphasis.longHaul ? 'long-haul' : 'standard';
+    this.canvas.dataset.lastPacketRange = longHaul ? 'long-haul' : 'standard';
     if (packet.mode === 'route') {
       if (packet.segments.length === 0) return;
-      const weights = segmentTravelWeights(packet.segments);
-      const duration = routeDuration(packet.segments);
+      const { weights, duration } = routeTiming(packet.segments);
       const pulses = stationPulses(packet.segments, weights, duration);
       const route: ActiveRoute = {
         packet,
@@ -394,27 +429,21 @@ export class PacketAnimator {
         arrivals: pulses.filter(pulse => pulse.kind !== 'source').map(pulse => pulse.start),
         glintSeed: stableVisualHash(packet.id),
         completedSegments: 0,
-        longHaul: Boolean(emphasis.longHaul),
+        motion: { segmentIndex: 0, localProgress: 0, completedSegments: 0 },
+        longHaul,
       };
       if (this.#reducedMotion) {
         route.staticOnly = true;
-        route.staticMotion = {
-          segmentIndex: packet.segments.length - 1,
-          localProgress: 1,
-          completedSegments: packet.segments.length,
-        };
         route.completedSegments = packet.segments.length;
         for (const segment of packet.segments) {
-          this.residue.push({ segment, color, signature, addedAt: started, longHaul: route.longHaul });
-          this.#addNodeWake(segment.to, color, signature, started);
+          this.residue.push({ segment, color, signature, addedAt: started, longHaul });
         }
-        this.residue = capNewest(this.residue, this.#residueLimit());
-        this.#nodeWakes = capNewest(this.#nodeWakes, this.#nodeWakeLimit());
+        for (const pulse of pulses) this.#addNodeWake(pulse.endpoint, color, signature, started);
         this.#residueContentDirty = true;
+      } else {
+        // Animated wakes are drawn separately. A departure changes no completed trail.
+        this.#addNodeWake(packet.segments[0]!.from, color, signature, started);
       }
-      const source = packet.segments[0]?.from;
-      if (source) this.#addNodeWake(source, color, signature, started);
-      this.#residueContentDirty = true;
       this.activeRoutes.push(route);
     } else {
       this.#activeObservers.push({ packet, color, signature, started });
@@ -443,6 +472,9 @@ export class PacketAnimator {
       if (this.#residueTimer !== undefined) window.clearTimeout(this.#residueTimer);
       this.#frameId = 0;
       this.#residueTimer = undefined;
+      this.#updateMotionMode();
+      this.canvas.dataset.activeCount = '0';
+      this.canvas.dataset.residueCount = '0';
       this.#clearCanvas();
       this.#frameSink?.();
       this.#gpu.batch.clear(); this.#gpu.flush();
@@ -454,6 +486,7 @@ export class PacketAnimator {
 
   refreshAppearance(): void {
     this.#handleReducedMotionChange({ matches: prefersReducedMotion() } as MediaQueryListEvent);
+    this.#updateMotionMode();
     this.#residueContentDirty = true;
     this.#residueProjectionDirty = true;
     this.canvas.dataset.routePreset = displayPreferences().preset;
@@ -500,13 +533,10 @@ export class PacketAnimator {
     this.#reducedMotion = reduced;
     if (this.#reducedMotion) {
       this.#reducedModeStartedAt = now;
-      for (const route of this.activeRoutes) {
-        this.#completeRoute(route, now);
-        route.staticMotion = routeMotion(route.weights, now - route.started, route.duration);
-      }
+      for (const route of this.activeRoutes) this.#completeRoute(route, now);
+      this.#trimDecorations();
     } else {
       this.activeRoutes = this.activeRoutes.filter((route) => !route.staticOnly);
-      for (const route of this.activeRoutes) route.staticMotion = undefined;
     }
     this.#updateMotionMode();
     this.#residueContentDirty = true;
@@ -517,8 +547,6 @@ export class PacketAnimator {
     if (this.#lowPower === event.matches) return;
     this.#lowPower = event.matches;
     this.#trimDecorations();
-    this.residue = capNewest(this.residue, this.#residueLimit());
-    this.#nodeWakes = capNewest(this.#nodeWakes, this.#nodeWakeLimit());
     this.#updateMotionMode();
   };
 
@@ -540,13 +568,15 @@ export class PacketAnimator {
     this.#frameId = window.requestAnimationFrame(this.draw);
   };
 
-  #requestTimedFrame(now: number): void {
+  #requestTimedFrame(now: number, movingTerrain = false): void {
     if (this.#paused || this.#residueTimer !== undefined || this.#frameId !== 0) return;
     let delay = Number.POSITIVE_INFINITY;
     if (this.residue.length > 0) {
       const redraw = this.#qualityMode() === 'low' ? RESIDUE_REDRAW_MS * 2 : RESIDUE_REDRAW_MS;
-      delay = Math.max(0, this.#residueCacheUpdatedAt + redraw - now);
-      for (const item of this.residue) delay = Math.min(delay, Math.max(0, item.addedAt + residueLifetime() - now));
+      // A suspended terrain cache cannot advance its timestamp until moveend.
+      if (!movingTerrain) delay = Math.max(0, this.#residueCacheUpdatedAt + redraw - now);
+      const lifetime = residueLifetime();
+      for (const item of this.residue) delay = Math.min(delay, Math.max(0, item.addedAt + lifetime - now));
     }
     if (this.#nodeWakes.length > 0) {
       const redraw = this.#qualityMode() === 'low' ? RESIDUE_REDRAW_MS * 2 : RESIDUE_REDRAW_MS;
@@ -581,28 +611,29 @@ export class PacketAnimator {
   private draw(now: number): void {
     this.#frameId = 0;
     if (this.#paused) return;
+    if (!this.#reducedMotion) {
+      for (const route of this.activeRoutes) this.#completeRoute(route, now);
+      this.#trimDecorations();
+    }
+    if (expireDecorations(this.residue, now, residueLifetime())) this.#residueContentDirty = true;
+    if (expireDecorations(this.#nodeWakes, now, NODE_WAKE_MS) && this.#reducedMotion) this.#residueContentDirty = true;
+    this.activeRoutes = this.activeRoutes.filter(
+      (item) => now - item.started < item.duration + DESTINATION_BLOOM_MS,
+    );
+    this.#activeObservers = this.#activeObservers.filter(
+      (item) => now - item.started < OBSERVER_PING_MS,
+    );
+    // A quality change can resize (and clear) both canvases. Apply it before painting.
+    this.#updateMotionMode();
     this.#clearCanvas();
     if (!this.#reducedMotion && this.activeRoutes.length) this.#gpu.prepare();
     this.#gpu.batch.begin(this.canvas.width / this.#dpr, this.canvas.height / this.#dpr);
     this.canvas.dataset.effectsRenderer = this.#gpu.batch.ready ? 'webgl2' : 'canvas2d';
-    if (!this.#reducedMotion) {
-      for (const route of this.activeRoutes) this.#completeRoute(route, now);
-    }
-    const liveResidue = this.residue.filter((item) => now - item.addedAt < residueLifetime());
-    if (liveResidue.length !== this.residue.length) {
-      this.residue = liveResidue;
-      this.#residueContentDirty = true;
-    }
-    const liveWakes = this.#nodeWakes.filter((item) => now - item.addedAt < NODE_WAKE_MS);
-    if (liveWakes.length !== this.#nodeWakes.length) {
-      this.#nodeWakes = liveWakes;
-      this.#residueContentDirty = true;
-    }
     // Camera motion invalidates every trail projection. Keep live cores,
     // arrivals and sound on their own timeline. Rebuild afterglow at rest.
     const movingTerrain = !this.#reducedMotion && displayPreferences().quality !== 'high'
       && this.projection.enabled() && this.map.isMoving?.();
-    if (!movingTerrain) {
+    if (!movingTerrain && (this.residue.length || (this.#reducedMotion && this.#nodeWakes.length))) {
       this.#renderResidueCache(now);
       this.#drawResidueCache();
     }
@@ -614,13 +645,6 @@ export class PacketAnimator {
     if (!this.#reducedMotion) {
       for (const item of this.#nodeWakes) this.#drawNodeWake(this.#context, item, now);
     }
-    this.activeRoutes = this.activeRoutes.filter(
-      (item) => now - item.started < item.duration + DESTINATION_BLOOM_MS,
-    );
-    this.#activeObservers = this.#activeObservers.filter(
-      (item) => now - item.started < OBSERVER_PING_MS,
-    );
-    this.#updateMotionMode();
     this.canvas.dataset.residueCount = String(this.residue.length);
     this.canvas.dataset.activeCount = String(this.activeRoutes.length + this.#activeObservers.length);
     for (const route of this.activeRoutes) this.#drawRoute(route, now);
@@ -629,25 +653,21 @@ export class PacketAnimator {
     this.#gpu.flush();
     this.#frameSink?.(this.canvas);
     if (!this.#reducedMotion && (this.activeRoutes.length || this.#activeObservers.length)) this.#requestFrame();
-    else this.#requestTimedFrame(now);
+    else this.#requestTimedFrame(now, movingTerrain);
   }
 
   #completeRoute(item: ActiveRoute, now: number): void {
-    const motion = routeMotion(item.weights, now - item.started, item.duration);
-    let added = false;
-    while (item.completedSegments < motion.completedSegments) {
+    item.motion = routeMotion(item.weights, now - item.started, item.duration);
+    while (item.completedSegments < item.motion.completedSegments) {
       const index = item.completedSegments;
       const segment = item.packet.segments[index];
       if (!segment) break;
       const addedAt = item.started + item.arrivals[index]!;
       this.residue.push({ segment, color: item.color, signature: item.signature, addedAt, longHaul: item.longHaul });
       this.#addNodeWake(segment.to, item.color, item.signature, addedAt);
+      const next = item.packet.segments[index + 1];
+      if (next && !sharesRelay(segment, next)) this.#addNodeWake(next.from, item.color, item.signature, addedAt);
       item.completedSegments += 1;
-      added = true;
-    }
-    if (added) {
-      this.residue = capNewest(this.residue, this.#residueLimit());
-      this.#nodeWakes = capNewest(this.#nodeWakes, this.#nodeWakeLimit());
       this.#residueContentDirty = true;
     }
   }
@@ -677,6 +697,7 @@ export class PacketAnimator {
     const life = nodeWakeLife(now - item.addedAt);
     if (life <= 0) return;
     const point = this.#point(item.endpoint);
+    if (!visibleSample(point)) return;
     const radius = nodeWakeRadius(now - item.addedAt, item.signature, this.#reducedMotion);
     context.strokeStyle = withAlpha(item.color, life * (item.signature === 'double' ? 0.6 : 0.38));
     context.lineWidth = item.signature === 'double' ? 1.5 : 1;
@@ -729,17 +750,18 @@ export class PacketAnimator {
     if (this.#reducedMotion) {
       const staticAge = Math.max(0, now - Math.max(item.started, this.#reducedModeStartedAt));
       const opacity = Math.max(0, 1 - staticAge / AFTERGLOW_MS);
+      if (opacity === 0) return;
       if (item.staticOnly) this.#drawStaticEndpoints(item, opacity);
-      else this.#drawStaticRoute(item, opacity, item.staticMotion);
+      else this.#drawStaticRoute(item, opacity, item.motion);
       return;
     }
-    const motion = routeMotion(item.weights, elapsed, item.duration);
+    const motion = item.motion;
     const segment = item.packet.segments[motion.segmentIndex];
     if (segment && elapsed <= item.duration) {
       showLinkProgress(segment, motion.localProgress, item.color);
       const path = this.projection.projectSegment(segment);
       const head = surfacePathPoint(path, motion.localProgress);
-      this.#drawTravel(item, path, head, motion.localProgress, elapsed, quality);
+      if (head.visible !== false) this.#drawTravel(item, path, head, motion.localProgress, elapsed, quality);
     }
     const simple = quality === 'low';
     for (const pulse of item.pulses) {
@@ -747,6 +769,7 @@ export class PacketAnimator {
       if (age < 0) break;
       if (age >= pulse.duration) continue;
       const point = this.#point(pulse.endpoint);
+      if (!visibleSample(point)) continue;
       const timing = pulseTiming(age, pulse.duration);
       if (pulse.kind === 'source') {
         this.#drawBloom(point, item.color, timing, item.longHaul ? 13 : 10, item.longHaul ? 29 : 21, simple);
@@ -764,8 +787,9 @@ export class PacketAnimator {
     progress: number, elapsed: number, quality: VisualQuality,
   ): void {
     const length = (quality === 'full' ? 46 : quality === 'balanced' ? 38 : 28) * (head.scale ?? 1) * displayPreferences().trailLength;
-    const points = surfaceTrail(path, progress, length);
-    this.canvas.dataset.projectionSamples = String(path.length);
+    const points = surfaceTrail(path, progress, length, head);
+    const samples = String(path.length);
+    if (this.canvas.dataset.projectionSamples !== samples) this.canvas.dataset.projectionSamples = samples;
     if (!this.#gpu.batch.packet(points, head, item.color, item.signature, item.longHaul ? 1.15 : 1)) {
       if (points.length > 1) this.#drawProgressiveTrail(points, head, item.color, quality, item.longHaul);
       this.#drawPacketCore(head, item.color, item.signature, quality, item.longHaul);
@@ -833,10 +857,9 @@ export class PacketAnimator {
   }
 
   #drawStaticEndpoints(item: ActiveRoute, opacity: number): void {
-    const first = item.packet.segments[0];
-    const last = item.packet.segments[item.packet.segments.length - 1];
-    if (first) this.#endpointGlow(this.#point(first.from), item.color, opacity);
-    if (last) this.#endpointGlow(this.#point(last.to), item.color, opacity);
+    for (const pulse of item.pulses) {
+      if (pulse.kind !== 'relay') this.#endpointGlow(this.#point(pulse.endpoint), item.color, opacity);
+    }
   }
 
   #drawStaticSegment(points: readonly ScreenPoint[], color: string, opacity: number, _signature: PacketSignature): void {
@@ -856,6 +879,7 @@ export class PacketAnimator {
     const visibleAge = this.#reducedMotion ? Math.max(0, now - Math.max(item.started, this.#reducedModeStartedAt)) : age;
     const life = Math.pow(Math.max(0, 1 - visibleAge / OBSERVER_PING_MS), 1.5);
     const point = this.#point(item.packet.observer);
+    if (!visibleSample(point)) return;
     if (this.#reducedMotion) {
       this.#endpointGlow(point, item.color, life);
       return;
@@ -959,7 +983,8 @@ export class PacketAnimator {
     drawGroundRipple(this.#context, this.#gpu.batch, point, color, timing.progress, timing.opacity, radius, !simple);
   }
 
-  #endpointGlow(point: { x: number; y: number }, color: string, opacity: number): void {
+  #endpointGlow(point: ScreenPoint, color: string, opacity: number): void {
+    if (!visibleSample(point)) return;
     const gradient = this.#context.createRadialGradient(point.x, point.y, 0, point.x, point.y, 14);
     gradient.addColorStop(0, withAlpha(blendWithWhite(color, 0.28), opacity * 0.72));
     gradient.addColorStop(0.22, withAlpha(color, opacity * 0.58));
@@ -971,12 +996,21 @@ export class PacketAnimator {
   }
 
   #trimDecorations(): void {
-    const observerLimit = this.#qualityMode() === 'low' ? LOW_POWER_MAX_ACTIVE_EFFECTS : MAX_ACTIVE_EFFECTS;
+    const low = this.#qualityMode() === 'low';
+    const observerLimit = low ? LOW_POWER_MAX_ACTIVE_EFFECTS : MAX_ACTIVE_EFFECTS;
+    const residueLimit = low ? LOW_POWER_MAX_RESIDUE : MAX_RESIDUE;
+    const wakeLimit = low ? LOW_POWER_MAX_NODE_WAKES : MAX_NODE_WAKES;
     // Route travel is never capped: every visible live hop keeps its directional
     // cue. Only observer rings and lingering decoration are bounded during bursts.
-    this.#activeObservers = capNewest(this.#activeObservers, observerLimit);
-    this.residue = capNewest(this.residue, this.#residueLimit());
-    this.#nodeWakes = capNewest(this.#nodeWakes, this.#nodeWakeLimit());
+    if (this.#activeObservers.length > observerLimit) this.#activeObservers = capNewest(this.#activeObservers, observerLimit);
+    if (this.residue.length > residueLimit) {
+      this.residue = capNewest(this.residue, residueLimit);
+      this.#residueContentDirty = true;
+    }
+    if (this.#nodeWakes.length > wakeLimit) {
+      this.#nodeWakes = capNewest(this.#nodeWakes, wakeLimit);
+      if (this.#reducedMotion) this.#residueContentDirty = true;
+    }
   }
 
   #addNodeWake(endpoint: EndpointV2, color: string, signature: PacketSignature, addedAt: number): void {
@@ -1003,14 +1037,6 @@ export class PacketAnimator {
     this.canvas.dataset.activeRoutes = String(this.activeRoutes.length);
     this.canvas.dataset.nodeWakes = String(this.#nodeWakes.length);
     if (qualityChanged) this.resize();
-  }
-
-  #residueLimit(): number {
-    return this.#qualityMode() === 'low' ? LOW_POWER_MAX_RESIDUE : MAX_RESIDUE;
-  }
-
-  #nodeWakeLimit(): number {
-    return this.#qualityMode() === 'low' ? LOW_POWER_MAX_NODE_WAKES : MAX_NODE_WAKES;
   }
 
   #qualityMode(): VisualQuality {

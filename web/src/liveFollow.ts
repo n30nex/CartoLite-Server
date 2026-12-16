@@ -87,10 +87,14 @@ export function followSummary(packet: PacketView): { title: string; detail: stri
 
 export type FollowScope = { kind: 'everywhere' } | { kind: 'node'; id: string } | { kind: 'area'; bounds: readonly [number, number, number, number] };
 export function followsScope(packet: PacketView, scope: FollowScope): boolean {
+  if (scope.kind !== 'area') {
+    const matches = (point: EndpointV2) => Number.isFinite(point.lat) && Number.isFinite(point.lng)
+      && (scope.kind === 'everywhere' || point.id === scope.id);
+    return packet.mode === 'observer' ? matches(packet.observer)
+      : packet.segments.some(segment => matches(segment.from) || matches(segment.to));
+  }
   const points = followEndpoints(packet);
   if (!points.length) return false;
-  if (scope.kind === 'everywhere') return true;
-  if (scope.kind === 'node') return points.some(point => point.id === scope.id);
   const [west, south, east, north] = scope.bounds;
   return points.every(point => {
     const lng = ((point.lng + 180) % 360 + 360) % 360 - 180;

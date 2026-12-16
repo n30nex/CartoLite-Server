@@ -166,18 +166,23 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	controller := http.NewResponseController(w)
 	if subscription.reset {
 		reset, _ := json.Marshal(map[string]any{"seq": subscription.latest, "bootId": s.engine.BootID()})
-		_ = writeSSEWithDeadline(w, controller, wireEvent{name: "reset", seq: subscription.latest, data: reset}, true)
+		_ = writeSSEWithDeadline(w, controller, true, wireEvent{name: "reset", seq: subscription.latest, data: reset})
 		return
 	}
 	defer subscription.cancel()
 	hello, _ := json.Marshal(map[string]any{"seq": subscription.latest, "bootId": s.engine.BootID()})
-	if !writeSSEWithDeadline(w, controller, wireEvent{name: "hello", seq: subscription.latest, data: hello}, false) {
+	if !writeSSEWithDeadline(w, controller, false, wireEvent{name: "hello", seq: subscription.latest, data: hello}) {
 		return
 	}
-	for _, event := range subscription.replay {
-		if !writeSSEWithDeadline(w, controller, event, true) {
+	// Backlog is already available. Flush it in bounded batches so a large
+	// reconnect can catch up without one network flush per missed event.
+	const replayBatch = 32
+	for len(subscription.replay) > 0 {
+		n := min(replayBatch, len(subscription.replay))
+		if r.Context().Err() != nil || !writeSSEWithDeadline(w, controller, true, subscription.replay[:n]...) {
 			return
 		}
+		subscription.replay = subscription.replay[n:]
 	}
 	subscription.replay = nil // Release replay data while this connection stays open.
 	keepalive := time.NewTicker(15 * time.Second)
@@ -190,7 +195,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			if !open {
 				return
 			}
-			if !writeSSEWithDeadline(w, controller, event, true) {
+			if !writeSSEWithDeadline(w, controller, true, event) {
 				return
 			}
 		case <-keepalive.C:
@@ -365,10 +370,12 @@ func eventCursor(r *http.Request) (string, uint64, bool, error) {
 	return bootID, after, hasCursor, nil
 }
 
-func writeSSEWithDeadline(w http.ResponseWriter, controller *http.ResponseController, event wireEvent, includeID bool) bool {
+func writeSSEWithDeadline(w http.ResponseWriter, controller *http.ResponseController, includeID bool, events ...wireEvent) bool {
 	_ = controller.SetWriteDeadline(time.Now().Add(10 * time.Second))
-	if err := writeSSE(w, event, includeID); err != nil {
-		return false
+	for _, event := range events {
+		if err := writeSSE(w, event, includeID); err != nil {
+			return false
+		}
 	}
 	if err := controller.Flush(); err != nil {
 		return false

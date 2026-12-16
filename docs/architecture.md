@@ -1,5 +1,7 @@
 # Architecture
 
+See the [traffic and motion audit](traffic-motion-audit-2026-12-16.md) for direct and TRACE evidence rules, loading behaviour and upgrade limitations.
+
 ```text
 operator MQTT broker
         |

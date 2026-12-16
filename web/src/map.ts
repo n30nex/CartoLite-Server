@@ -1,3 +1,4 @@
+import { retirePreview, revealScene } from './sceneMotion';
 import { updateScopeSurface } from './scopeSurface';
 import { drawFirstMesh } from './firstMesh';
 import { LinkProfile } from './linkProfile';
@@ -409,7 +410,7 @@ export class LiveMap {
     this.#freshnessTimer = window.setInterval(() => this.#refreshRouteClock(), 60_000);
   }
 
-  private dismissMesh?: () => void;
+  private dismissMesh?: (smooth?: boolean) => void;
 
   showFirstMesh(state: Readonly<StateV2>): void {
     if (this.#destroyed || this.dismissMesh || this.container.dataset.renderState === 'idle'
@@ -437,7 +438,10 @@ export class LiveMap {
     if (!drawn.points && !drawn.links) return;
     canvas.dataset.points = String(drawn.points);
     canvas.dataset.links = String(drawn.links);
+    let retiring = false, removed = false;
     const dismiss = () => {
+      if (removed) return;
+      removed = true;
       window.clearTimeout(timeout);
       this.map.off('movestart', dismiss);
       this.map.off('resize', dismiss);
@@ -446,7 +450,13 @@ export class LiveMap {
       this.dismissMesh = undefined;
     };
     const timeout = window.setTimeout(dismiss, 8000);
-    this.dismissMesh = dismiss;
+    this.dismissMesh = (smooth) => {
+      // Camera changes and input still remove the preview immediately.
+      if (!smooth) return dismiss();
+      if (retiring) return;
+      retiring = true;
+      retirePreview(canvas, dismiss);
+    };
     this.map.on('movestart', dismiss);
     this.map.on('resize', dismiss);
     this.container.addEventListener('pointerdown', dismiss);
@@ -650,7 +660,10 @@ export class LiveMap {
       this.container.dataset.routeHydrating = 'false';
       this.#routeDataDirty = true;
       this.#rebuildAllRoutes = true;
-      this.container.dataset.renderState = 'idle';
+      // A failed source will never satisfy the current readiness loop.
+      this.renderEpoch++;
+      this.renderingScheduled = false;
+      this.container.dataset.renderState = 'degraded';
       console.warn('Route source update failed:', error instanceof Error ? error.message : error);
     };
     const finish = (): void => {
@@ -719,11 +732,14 @@ export class LiveMap {
   }
 
   #scheduleRouteHydration(): void {
-    if (this.#routeHydrationTimer !== undefined || this.#routeHydrating || !this.#routeDataDirty) return;
+    // While history is hidden, keep deltas and the heat index current. The
+    // visibility toggle flushes the dirty set once when history returns.
+    if (!this.routesVisible || this.#routeHydrationTimer !== undefined || this.#routeHydrating || !this.#routeDataDirty) return;
     if (!this.#layersReady || this.#destroyed) return;
     const delay = routeHydrationDelay(this.#lastRouteHydrationAt, performance.now());
     this.#routeHydrationTimer = window.setTimeout(() => {
       this.#routeHydrationTimer = undefined;
+      if (!this.routesVisible) return;
       if (this.#routeHydrating) {
         this.#scheduleRouteHydration();
         return;
@@ -1538,7 +1554,7 @@ export class LiveMap {
     }
     if (!changed) return;
     this.#routeDataDirty = true;
-    if (!this.#routeHydrating && this.#layersReady) this.#hydrateRouteSource(now);
+    if (this.routesVisible && !this.#routeHydrating && this.#layersReady) this.#hydrateRouteSource(now);
   }
 
   #applyRouteTimeState(now = trafficNow(), refreshClock = false): void {
@@ -1944,6 +1960,7 @@ export class LiveMap {
   }
 
   private markRendering(sourceIDs?: readonly string[]): void {
+    if (this.container.dataset.renderState === 'degraded' && this.routesVisible && !this.#routeHydrating) return;
     this.container.dataset.renderState = 'rendering';
     for (const sourceID of sourceIDs ?? []) this.renderingSources.add(sourceID);
     // One readiness loop survives new packets; a busy feed must not keep
@@ -1978,7 +1995,8 @@ export class LiveMap {
       }
       this.renderingSources.clear();
       this.renderingScheduled = false;
-      this.dismissMesh?.();
+      if (this.dismissMesh) this.dismissMesh(true);
+      else if (this.firstStationSource && !this.container.dataset.terminalRenderer) revealScene(this.map.getCanvas());
       this.container.dataset.renderState = 'idle';
       this.firstStationSource = undefined;
     };

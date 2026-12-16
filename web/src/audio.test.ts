@@ -66,6 +66,37 @@ describe('route hop sonification', () => {
     expect(routeSoundPlan(route, projector, 100, 100)).toEqual([]);
   });
 
+  it('never sounds a hidden crossing or a gap, and pans from retained geometry when a midpoint is clipped', () => {
+    const route = packet([endpoint('a', 10, 50), endpoint('b', 90, 50)]);
+    const before = { x: -20, y: 50, progress: 0 };
+    const after = { x: 120, y: 50, progress: 1 };
+    for (const screen of [
+      [{ ...before, visible: false }, after],
+      [before, { ...after, breakBefore: true }],
+      [before, { ...after, x: Infinity }],
+    ]) {
+      expect(routeSoundPlan(route, { ...projector, projectSegment: () => screen }, 100, 100)).toEqual([]);
+    }
+    const clipped = routeSoundPlan(route, { ...projector, projectSegment: () => [
+      { x: 70, y: 50, progress: 0 }, { x: 90, y: 50, progress: .25 },
+      { x: -120, y: 50, progress: .75, breakBefore: true }, { x: -110, y: 50, progress: 1 },
+    ] }, 100, 100);
+    expect(clipped).toHaveLength(1);
+    expect(clipped[0]!.pan).toBeCloseTo(.45);
+    expect(clipped[0]!.startMS).toBe(0);
+  });
+
+  it('keeps one note for each confirmed hop without projecting or sounding the missing link', () => {
+    const route = packet([endpoint('a', 10, 0), endpoint('b', 20, 0), endpoint('c', 80, 0), endpoint('d', 90, 0)]);
+    route.segments.splice(1, 1);
+    const projectSegment = vi.fn(({ from, to }: RoutePacketView['segments'][number]) => [
+      { x: from.lng, y: 50 }, { x: to.lng, y: 50 },
+    ]);
+    const notes = routeSoundPlan(route, { ...projector, projectSegment }, 100, 100);
+    expect(projectSegment.mock.calls.map(([s]) => s.routeId)).toEqual(['route-0', 'route-2']);
+    expect(notes.map(note => note.startMS)).toEqual([0, 1600]);
+  });
+
   it('sounds every visible hop but skips off-screen hops in a partially visible route', () => {
     const route = packet([
       endpoint('a', -140, 50),

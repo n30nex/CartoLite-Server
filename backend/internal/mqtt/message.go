@@ -81,12 +81,16 @@ func ParseTopic(value string) (Topic, error) {
 }
 
 func Normalize(topic string, body []byte, receivedAt time.Time) (Message, error) {
-	if len(body) > maxMessageBytes {
-		return Message{}, fmt.Errorf("mqtt payload exceeds %d bytes", maxMessageBytes)
-	}
 	info, err := ParseTopic(topic)
 	if err != nil {
 		return Message{}, err
+	}
+	return normalizeBody(info, body, receivedAt)
+}
+
+func normalizeBody(info Topic, body []byte, receivedAt time.Time) (Message, error) {
+	if len(body) > maxMessageBytes {
+		return Message{}, fmt.Errorf("mqtt payload exceeds %d bytes", maxMessageBytes)
 	}
 	if receivedAt.IsZero() {
 		receivedAt = time.Now()
@@ -96,8 +100,20 @@ func Normalize(topic string, body []byte, receivedAt time.Time) (Message, error)
 	if len(trimmed) == 0 {
 		return out, nil
 	}
+	if trimmed[0] == '"' {
+		if err := json.Unmarshal(trimmed, &out.RawHex); err != nil {
+			return Message{}, fmt.Errorf("invalid quoted mqtt frame")
+		}
+		return out, nil
+	}
 	var payload map[string]any
 	if json.Unmarshal(trimmed, &payload) != nil {
+		// Broken envelopes must not turn JSON field names and metadata
+		// into packet bytes through the bare-hex compatibility path.
+		switch trimmed[0] {
+		case '{', '[':
+			return Message{}, fmt.Errorf("invalid mqtt envelope")
+		}
 		out.RawHex = strings.TrimSpace(string(trimmed))
 		return out, nil
 	}
