@@ -2276,9 +2276,10 @@ export class LiveMap {
       this.#clearNodeSelection();
       return;
     }
+    const linkWindow = routeWindowLabel(this.#routeWindow, this.map.getZoom());
     const signature = [
       model.node.id, model.node.label, model.node.role, model.node.observer, model.node.lat, model.node.lng,
-      model.node.lastSeen, this.routesVisible,
+      model.node.lastSeen, this.routesVisible, linkWindow,
       ...model.neighbors.flatMap((neighbor) => [
         neighbor.id, neighbor.label, neighbor.role, neighbor.lastHeard, neighbor.lastKind, neighbor.packetCount,
       ]),
@@ -2290,6 +2291,8 @@ export class LiveMap {
       mobile,
       onClose: () => this.#clearNodeSelection(),
       onSelectNeighbor: (nodeID) => this.selectNodeByID(nodeID, true),
+      nodes: { get: id => this.#nodesByID.get(id) },
+      linkWindow,
       onProfile: (id) => this.#inspectProfile(id),
     });
     if (this.#scopeSettings.enabled) {

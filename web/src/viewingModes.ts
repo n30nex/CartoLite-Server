@@ -47,7 +47,7 @@ export function mountViewingModes(parent: HTMLElement): void {
     }
   }
   function key(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && event.target instanceof Element && event.target.closest('.control-help[open]')) return;
+    if (event.key === 'Escape' && event.target instanceof Element && event.target.closest('dialog[open], .control-help[open]')) return;
     if (event.key === 'Escape') { wall.checked = false; change(); }
     else reveal();
   }

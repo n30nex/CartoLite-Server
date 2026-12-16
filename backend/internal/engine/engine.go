@@ -71,6 +71,8 @@ type Engine struct {
 	checkpointOK         atomic.Bool
 	snapshot             atomic.Value
 	scopeSnapshot        atomic.Value
+	repeaterIndex        atomic.Pointer[stationIndex]
+	stationsChanged      bool
 	scopes               *scopes.Store
 	processed            atomic.Int64
 	snapshotBytes        atomic.Int64
@@ -524,6 +526,7 @@ func (e *Engine) upsertNode(region, key, name, role string, observer bool, lat, 
 		changed = true
 	}
 	representativeChanged := e.selectNodeID(node)
+	e.stationsChanged = e.stationsChanged || representativeChanged || topologyChanged
 	if node.HasCoords && (representativeChanged || topologyChanged || shouldPublishFreshness(node, seenAt)) {
 		e.emitNode(node)
 	}
@@ -613,6 +616,9 @@ func (e *Engine) updateSnapshot(now time.Time) {
 	e.publicNodes.Store(int64(len(state.Nodes)))
 	e.publicRoutes.Store(int64(len(state.Routes)))
 	e.snapshot.Store(body)
+	if e.stationsChanged {
+		e.indexStations(now.UnixMilli())
+	}
 	if reset {
 		// Recovering clients must see the snapshot carrying this exact cursor.
 		e.snapshotResetPending = false
@@ -709,6 +715,7 @@ func (e *Engine) pruneDurableState(nowMillis int64) (int, int) {
 		prunedNodes++
 	}
 	if refreshAliases {
+		e.stationsChanged = true
 		// Re-select surviving aliases in one pass, even after mass expiry.
 		for _, node := range e.nodes {
 			e.selectNodeID(node)
@@ -762,6 +769,7 @@ func (e *Engine) evictOldestNode() {
 	delete(e.nodes, oldestKey)
 	e.unindexNode(oldestKey, oldest)
 	e.refreshNodeID(id)
+	e.stationsChanged = true
 	if e.nodeIDs[id] == nil {
 		for routeID, route := range e.routes {
 			if route.FromID == id || route.ToID == id {

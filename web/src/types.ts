@@ -88,6 +88,28 @@ export type NodeEventV2 = { seq: number; node: NodeV2 };
 export type StatusEventV2 = { seq: number; status: StatusV2 };
 export type ResetV2 = { seq: number; bootId: string };
 
+// Optional inspector-only metadata. Beacon observations are never RouteV2s.
+export interface MobileRange {
+  n: number; newest: number; p50Km: number; p95Km: number; maxKm: number;
+}
+export interface RepeaterInfo {
+  id: string;
+  status: 'matched' | 'unmatched' | 'unavailable' | 'local';
+  scopes?: NodeScopes;
+  beacon?: {
+    firstSeen?: number; lastSeen?: number; lastAdvertAt?: number; stale?: boolean;
+    minFirmwareVersion?: string; supportsMultibytePaths?: boolean; supportsMultibyteTraces?: boolean;
+    clockDriftSeconds?: number; clockCheckedAt?: number; regions?: string[];
+  };
+  peers?: Array<{ id: string; observations: number; lastSeen: number; snr?: number }>;
+  siteSource?: 'beacon' | 'meshmapper';
+  site?: {
+    fetchedAt: number; iata?: string; hardware?: string; antenna?: string; power?: string;
+    powerSource?: string; carpeater?: boolean; heightM?: number; heightAslM?: number;
+    discovery?: MobileRange; firstHop?: MobileRange; scopes?: string[];
+  };
+}
+
 export interface PublicMapConfig {
   schemaVersion: 1;
   basemap: { provider: 'openfreemap' | 'carto'; cartoBrowserKey?: string };

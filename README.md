@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
 
-[What changed in 0.21.1](docs/releases/0.21.1.md) · More accurate packet paths, smoother first paint and cleaner recovery across Map, Netgraph and Terminal.
+[What changed in 0.22.0](docs/releases/0.22.0.md) · Explore repeater links, bearings and site records from the station card.
 
 # CartoLite Server
 
@@ -9,6 +9,8 @@
 [Install with Docker](#quick-start) · [Live examples](#live-examples) · [Latest release](https://github.com/n30nex/CartoLite-Server/releases/latest) · [Deployment guide](docs/deployment.md)
 
 Turn a MeshCore MQTT feed into a geographic map, an interactive topology diagram and an optional ASCII map. One small service, no database, and no map key required. Published images run on **Intel/AMD and ARM64**, including 64-bit Raspberry Pi hosts.
+
+[Repeater details](docs/repeater-inspector.md) lets you search neighbours, compare distances and inspect links. Operators can optionally connect a public Beacon origin for radio and site records.
 
 ![CartoLite map with scope controls](https://github.com/n30nex/CartoLite-Server/releases/download/v0.21.0/scope-focus-1280.png)
 
