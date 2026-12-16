@@ -1,6 +1,6 @@
 # Traffic and motion audit · Worldwide
 
-16 December 2026 · Review baseline 0.21.0 (`1947e9ba`) · Proposed patch
+16 December 2026 · Review baseline 0.21.0 (`1947e9ba`) · Patch 0.21.1
 
 ## What a viewer should see
 

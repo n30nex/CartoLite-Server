@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased · Packet paths and motion
+## 0.21.1 · Packet paths and motion
 
 - Ordinary direct traffic appears at the observer. TRACE links use only the sampled portion of the relay plan. Older links expire under the existing display window.
 - Reverse traffic keeps its live direction without rearranging history. Disconnected or hidden segments no longer create false handoffs, trails or notes.

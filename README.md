@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
 
-[What changed in 0.21.0](docs/releases/0.21.0.md) · Distinguish stations with matching names, keep your place during live updates and resume a cached view with one connection.
+[What changed in 0.21.1](docs/releases/0.21.1.md) · More accurate packet paths, smoother first paint and cleaner recovery across Map, Netgraph and Terminal.
 
 # CartoLite Server
 
