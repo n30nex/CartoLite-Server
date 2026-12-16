@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.0 · Repeater details
+
+- Open **Repeater details** from a station card in Map, Netgraph or Terminal. Search neighbours and sort by recency, observation count or distance.
+- See endpoint distances and bearings, the farthest link, a desktop compass and direct access to terrain profiles or connection details.
+- Review available radio, site, scope and signal records separately from local links. Directory observations never add routes.
+- On phones, switch between **Local links** and **Radio & site** without losing your place. Back and Escape return to the station card.
+
 ## 0.21.1 · Packet paths and motion
 
 - Ordinary direct traffic appears at the observer. TRACE links use only the sampled portion of the relay plan. Older links expire under the existing display window.

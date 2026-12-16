@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
 
-[What changed in 0.21.1](docs/releases/0.21.1.md) · More accurate packet paths, smoother first paint and cleaner recovery across Map, Netgraph and Terminal.
+[What changed in 0.22.0](docs/releases/0.22.0.md) · Explore repeater links, bearings and site records from the station card.
 
 # CartoLite Server
 
