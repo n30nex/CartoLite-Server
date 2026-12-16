@@ -305,7 +305,7 @@ async function start(): Promise<void> {
       onPacket(event, replayed) {
         const packet = liveStore.applyPacket(event);
         if (!packet || replayed) return;
-        graph.preparePacket(packet);
+        if (graph.preparePacket(packet, liveStore)) updateSummary();
         graph.addPacket(packet);
         const noteCount = routeSonifier.play(packet);
         if (noteCount > 0) pulseSound(noteCount);
@@ -318,7 +318,12 @@ async function start(): Promise<void> {
       async recover(signal) {
         const snapshot = await fetchState(signal);
         if (signal.aborted) return snapshot;
+        // The old timeline may still have delayed notes and a Follow target.
+        routeSonifier.setPaused(true);
+        signalBadge.resetActivity();
+        director.reset();
         liveStore.replace(snapshot);
+        routeSonifier.setPaused(document.hidden);
         return snapshot;
       },
       onError(error) {
@@ -363,10 +368,11 @@ async function start(): Promise<void> {
     updateCamera();
     app.dataset.loading = 'false';
 
-    document.addEventListener('visibilitychange', () => {
-      graph.setPaused(document.hidden);
-      routeSonifier.setPaused(document.hidden);
-      if (document.hidden) {
+    const syncVisibility = (hidden: boolean) => {
+      graph.setPaused(hidden);
+      routeSonifier.setPaused(hidden);
+      if (hidden) {
+        director.reset();
         releaseScreenAwake();
         return;
       }
@@ -374,11 +380,10 @@ async function start(): Promise<void> {
       graph.refreshRouteWindow();
       updateSummary();
       if (selectedNodeID || selectedRouteIDs.length) renderInspector();
-    });
-    window.addEventListener('pageshow', (event) => {
-      if (!event.persisted) return;
-      void requestScreenAwake();
-    });
+    };
+    document.addEventListener('visibilitychange', () => syncVisibility(document.hidden));
+    window.addEventListener('pagehide', event => { if (event.persisted) syncVisibility(true); });
+    window.addEventListener('pageshow', event => { if (event.persisted) syncVisibility(document.hidden); });
     window.addEventListener('online', () => {
       void requestScreenAwake();
       void liveFeed.resume();

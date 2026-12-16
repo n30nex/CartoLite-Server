@@ -87,12 +87,41 @@ func Parse(raw []byte) (Packet, error) {
 	if offset+pathBytes > len(raw) {
 		return Packet{}, fmt.Errorf("packet path is truncated")
 	}
-	for index := 0; index < pathBytes; index += out.HashSize {
-		out.Path = append(out.Path, strings.ToUpper(hex.EncodeToString(raw[offset+index:offset+index+out.HashSize])))
+	// MeshCore.h v1 limits apply to the decoded frame, independently of
+	// the larger MQTT envelope and separator-tolerant hex input.
+	const maxPathBytes, maxPayloadBytes = 64, 184
+	if out.PayloadVersion != 0 || pathBytes > maxPathBytes || len(raw)-offset-pathBytes > maxPayloadBytes {
+		return Packet{}, fmt.Errorf("unsupported packet version or size")
 	}
-	offset += pathBytes
-	out.Payload = append([]byte(nil), raw[offset:]...)
-	out.InvalidForMap = out.HashSize == 4 && out.PayloadType != PayloadTrace
+	path := raw[offset : offset+pathBytes]
+	out.Payload = append([]byte(nil), raw[offset+pathBytes:]...)
+	direct := out.RouteType == 2 || out.RouteType == 3
+	switch {
+	case out.PayloadType == PayloadTrace:
+		// MeshCore sendDirect/onRecvPacket uses one SNR byte per completed
+		// relay. The planned hashes follow the tag, auth code and flags.
+		// Only the sampled prefix has actually forwarded this observation.
+		if !direct || out.HashSize != 1 || len(out.Payload) < 9 {
+			out.InvalidForMap = true
+			return out, nil
+		}
+		out.HashSize = 1 << (out.Payload[8] & 3)
+		plan := out.Payload[9:]
+		if len(plan)%out.HashSize != 0 || out.HopCount*out.HashSize > len(plan) {
+			out.InvalidForMap = true
+			return out, nil
+		}
+		path = plan[:out.HopCount*out.HashSize]
+	case direct || out.HashSize == 4:
+		// Ordinary direct paths contain the remaining instructions. Even
+		// an empty path cannot establish a source-to-observer transmission.
+		out.InvalidForMap = true
+		return out, nil
+	}
+	out.Path = make([]string, 0, out.HopCount)
+	for index := 0; index < len(path); index += out.HashSize {
+		out.Path = append(out.Path, strings.ToUpper(hex.EncodeToString(path[index:index+out.HashSize])))
+	}
 	return out, nil
 }
 
@@ -158,8 +187,8 @@ func PayloadName(value int) string {
 	}
 }
 
-// SourcePublicKey returns a protocol-authenticated full source identity only
-// for anonymous requests, whose payload carries the 32-byte key at bytes 1-32.
+// SourcePublicKey returns the 32-byte key carried by anonymous requests.
+// Parsing the field does not authenticate the sender.
 func SourcePublicKey(packet Packet) string {
 	if packet.PayloadType != PayloadAnonReq || len(packet.Payload) < 33 {
 		return ""

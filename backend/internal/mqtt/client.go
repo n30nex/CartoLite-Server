@@ -211,13 +211,19 @@ func waitToken(ctx context.Context, token paho.Token, timeout time.Duration) boo
 }
 
 func (c *Client) onMessage(_ paho.Client, incoming paho.Message) {
-	message, err := Normalize(incoming.Topic(), incoming.Payload(), time.Now())
+	receivedAt := time.Now()
+	topic, err := ParseTopic(incoming.Topic())
 	if err != nil {
 		c.malformed.Add(1)
 		return
 	}
-	if !regionAllowed(c.cfg.Regions, message.Topic.Region) {
+	if !regionAllowed(c.cfg.Regions, topic.Region) {
 		c.denied.Add(1)
+		return
+	}
+	message, err := normalizeBody(topic, incoming.Payload(), receivedAt)
+	if err != nil {
+		c.malformed.Add(1)
 		return
 	}
 	if c.handle != nil {

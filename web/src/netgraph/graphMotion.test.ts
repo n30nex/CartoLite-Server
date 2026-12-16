@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { routeDuration, routeMotion, segmentTravelWeights } from '../packetAnimator';
 import type { RouteSegmentView } from '../types';
-import { graphAccentQuality, graphPacketScale, graphPulses } from './graphMotion';
+import { graphAccentQuality, graphArrivalTimes, graphPacketScale, graphPulses, nextGraphWake } from './graphMotion';
 
 const node = (id: string, lng: number) => ({ id, lng, lat: 20, label: id });
 const a = node('a', -2), b = node('b', 0), c = node('c', 1), d = node('d', 2);
@@ -30,6 +30,27 @@ describe('Netgraph packet accents', () => {
       ['a', 'source', 0], ['b', 'arrival', 1500], ['c', 'source', 1500], ['d', 'arrival', 2000],
     ]);
     expect(graphPulses([], [], 0)).toEqual([]);
+  });
+
+  it('preserves actual arrival times across dropped frames and a gap in confirmed hops', () => {
+    const hops = [first, { routeId: 'two', from: c, to: d }, { routeId: 'three', from: d, to: a }];
+    const arrivals = graphArrivalTimes(graphPulses(hops, [.25, .25, .5], 2000), 800);
+    expect(arrivals).toEqual([1300, 1800, 2800]);
+    const flight = { started: 800, duration: 2000, arrivals, completedSegments: 0 };
+    expect(nextGraphWake(900, [flight], [], [], [], 1800)).toBe(1300);
+    flight.completedSegments = 2;
+    expect(nextGraphWake(2500, [flight], [], [], [], 1800)).toBe(2800);
+    expect(nextGraphWake(3000, [], [], [], [{ addedAt: arrivals[0]! }], 1800)).toBe(3100);
+  });
+
+  it('wakes for a new region cue before a sleeping observer expires, then returns to idle', () => {
+    const observers = [{ started: 500 }];
+    const cues = [{ startedAt: 1200, duration: 2000 }];
+    expect(nextGraphWake(800, [], observers, [], [], 1800)).toBe(6500);
+    expect(nextGraphWake(800, [], observers, cues, [], 1800)).toBe(1200);
+    expect(nextGraphWake(1200, [], observers, cues, [], 1800)).toBe(3200);
+    expect(nextGraphWake(1200, [], observers, cues, [{ addedAt: 1100 }], 1800)).toBe(1450);
+    expect(nextGraphWake(6500, [], [], [], [], 1800)).toBe(Infinity);
   });
 
   it('caps perspective and reduces decoration first in compact or crowded views', () => {

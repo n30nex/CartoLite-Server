@@ -313,11 +313,11 @@ func (e *Engine) process(message mqtt.Message) bool {
 		_, changed := e.upsertNode(message.Topic.Region, message.Topic.PublisherKey, mqtt.Name(message.Payload), mqtt.Role(message.Payload), true, lat, lng, true, message.HeardAt)
 		return e.processScopeReports(message) || scopeChanged || changed
 	}
-	observer, observerChanged := e.observePublisher(message)
 	packet, err := meshcore.ParseHex(message.RawHex)
 	if err != nil {
-		return scopeChanged || observerChanged
+		return scopeChanged
 	}
+	observer, observerChanged := e.observePublisher(message)
 	if !metadataOnly && message.HeardAt > e.lastPacket {
 		e.lastPacket = message.HeardAt
 	}
@@ -336,7 +336,7 @@ func (e *Engine) process(message mqtt.Message) bool {
 		return scopeChanged || changed || observerChanged
 	}
 	scopeChanged = e.recordScopeRepeats(message, packet, observer) || scopeChanged
-	if source == nil {
+	if source == nil && !packet.InvalidForMap {
 		source = e.sourceNode(message.Topic.Region, packet)
 	}
 	payloadKind := meshcore.PayloadName(packet.PayloadType)
@@ -403,18 +403,28 @@ func (e *Engine) resolveAndRecord(message mqtt.Message, packet meshcore.Packet, 
 			return nil, false
 		}
 		seen[prefix] = struct{}{}
-		matches := e.prefixes[prefixMapKey(message.Topic.Region, packet.HashSize, prefix)]
-		forwarders := make([]*privateNode, 0, len(matches))
-		for nodeKey := range matches {
-			candidate := e.nodes[nodeKey]
-			if candidate != nil && (candidate.Role == "repeater" || candidate.Role == "room_server") {
-				forwarders = append(forwarders, candidate)
-			}
-		}
-		if len(forwarders) != 1 || !forwarders[0].HasCoords {
+		// Eight-byte trace hashes share the existing four-byte index.
+		// Check the full prefix before assessing forwarder uniqueness.
+		width := min(packet.HashSize, 4)
+		if width < 1 || len(prefix) != 2*packet.HashSize {
 			return nil, false
 		}
-		ordered = appendUniqueNode(ordered, forwarders[0])
+		matches := e.prefixes[prefixMapKey(message.Topic.Region, width, prefix[:2*width])]
+		var forwarder *privateNode
+		for nodeKey := range matches {
+			candidate := e.nodes[nodeKey]
+			if !canForward(candidate) || !strings.HasPrefix(candidate.Key, prefix) {
+				continue
+			}
+			if forwarder != nil {
+				return nil, false
+			}
+			forwarder = candidate
+		}
+		if forwarder == nil || !forwarder.HasCoords || !canForward(e.nodeIDs[nodePublicID(forwarder)]) {
+			return nil, false
+		}
+		ordered = appendUniqueNode(ordered, forwarder)
 	}
 	if observer != nil && observer.HasCoords {
 		ordered = appendUniqueNode(ordered, observer)
@@ -425,10 +435,18 @@ func (e *Engine) resolveAndRecord(message mqtt.Message, packet meshcore.Packet, 
 	segments := make([]RouteSegmentV2, 0, len(ordered)-1)
 	for index := 0; index+1 < len(ordered); index++ {
 		from, to := ordered[index], ordered[index+1]
-		if distanceKM(from.Lat, from.Lng, to.Lat, to.Lng) > maxEdgeKM && packet.PayloadType != meshcore.PayloadTrace {
+		fromID, toID := nodePublicID(from), nodePublicID(to)
+		// The browser draws the public aliases. They may veto a regional
+		// observation, but must never supply missing regional evidence.
+		publicFrom, publicTo := e.nodeIDs[fromID], e.nodeIDs[toID]
+		if publicFrom == nil || publicTo == nil || !publicFrom.HasCoords || !publicTo.HasCoords {
 			return nil, false
 		}
-		fromID, toID := nodePublicID(from), nodePublicID(to)
+		if packet.PayloadType != meshcore.PayloadTrace {
+			if !withinGate(from, to) || ((publicFrom != from || publicTo != to) && !withinGate(publicFrom, publicTo)) {
+				return nil, false
+			}
+		}
 		routeID := routePublicID(fromID, toID)
 		segments = append(segments, RouteSegmentV2{RouteID: routeID, FromID: fromID, ToID: toID})
 	}
@@ -675,7 +693,7 @@ func (e *Engine) pruneDurableState(nowMillis int64) (int, int) {
 		referenced[route.FromID] = struct{}{}
 		referenced[route.ToID] = struct{}{}
 	}
-	removedIDs := make(map[string]struct{})
+	refreshAliases := false
 	prunedNodes := 0
 	for mapKey, node := range e.nodes {
 		id := nodePublicID(node)
@@ -684,11 +702,17 @@ func (e *Engine) pruneDurableState(nowMillis int64) (int, int) {
 		}
 		delete(e.nodes, mapKey)
 		e.unindexNode(mapKey, node)
-		removedIDs[id] = struct{}{}
+		if e.nodeIDs[id] == node {
+			delete(e.nodeIDs, id)
+			refreshAliases = true
+		}
 		prunedNodes++
 	}
-	for id := range removedIDs {
-		e.refreshNodeID(id)
+	if refreshAliases {
+		// Re-select surviving aliases in one pass, even after mass expiry.
+		for _, node := range e.nodes {
+			e.selectNodeID(node)
+		}
 	}
 	return prunedRoutes, prunedNodes
 }
@@ -751,7 +775,12 @@ func (e *Engine) evictOldestNode() {
 // so updates can maintain the representative in O(1).
 // Removal still uses the full scan to find the best remaining region alias.
 func (e *Engine) selectNodeID(node *privateNode) bool {
-	id := nodePublicID(node)
+	// Keys never change. Derive the opaque ID once on admission or restore,
+	// outside the packet, snapshot and pruning loops.
+	if node.publicID == "" {
+		node.publicID = opaqueID("n", node.Key)
+	}
+	id := node.publicID
 	if current := e.nodeIDs[id]; current == nil || (node.HasCoords && !current.HasCoords) || (node.HasCoords == current.HasCoords && node.LastSeen > current.LastSeen) {
 		e.nodeIDs[id] = node
 		return true
@@ -791,7 +820,13 @@ func endpointFor(node *privateNode) EndpointV2 {
 	return EndpointV2{ID: nodePublicID(node), Label: node.Label, Lat: node.Lat, Lng: node.Lng}
 }
 
-func nodePublicID(node *privateNode) string { return opaqueID("n", node.Key) }
+func nodePublicID(node *privateNode) string {
+	if node.publicID != "" {
+		return node.publicID
+	}
+	// Checkpoint validation runs before admission to the engine index.
+	return opaqueID("n", node.Key)
+}
 
 func routePublicID(from, to string) string {
 	if to < from {
@@ -821,10 +856,18 @@ func prefixMapKey(region string, size int, prefix string) string {
 }
 
 func appendUniqueNode(nodes []*privateNode, node *privateNode) []*privateNode {
-	if len(nodes) == 0 || nodePublicID(nodes[len(nodes)-1]) != nodePublicID(node) {
+	if len(nodes) == 0 || nodes[len(nodes)-1].Key != node.Key {
 		return append(nodes, node)
 	}
 	return nodes
+}
+
+func canForward(node *privateNode) bool {
+	return node != nil && (node.Role == "repeater" || node.Role == "room_server")
+}
+
+func withinGate(from, to *privateNode) bool {
+	return distanceKM(from.Lat, from.Lng, to.Lat, to.Lng) <= maxEdgeKM
 }
 
 func normalizeRole(role string) string {

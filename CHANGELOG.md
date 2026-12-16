@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.21.1 · Packet paths and motion
+
+- Ordinary direct traffic appears at the observer. TRACE links use only the sampled portion of the relay plan. Older links expire under the existing display window.
+- Reverse traffic keeps its live direction without rearranging history. Disconnected or hidden segments no longer create false handoffs, trails or notes.
+- Reconnecting clears stale effects and Follow subjects. Netgraph keeps new links visible during batching. Terminal lines up motion with the character grid.
+- Map defers hidden route work. All three views add short scene and Follow transitions that respect reduced motion and battery saver.
+
 ## 0.21.0 · Three-view release review
 
 - Find and Follow show location and observer details to distinguish stations with the same name. The Ignore list keeps keyboard focus when another tab changes it.

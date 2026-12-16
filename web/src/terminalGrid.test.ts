@@ -1,7 +1,41 @@
-import { describe, expect, it } from 'vitest';
-import { characterCells, terminalInk, terminalPreferences, TERMINAL_DEFAULTS } from './terminalGrid';
+import { describe, expect, it, vi } from 'vitest';
+import { characterCells, terminalFrameSampler, terminalGridGeometry, terminalInk, terminalPreferences, TERMINAL_DEFAULTS } from './terminalGrid';
 
 describe('Terminal presentation', () => {
+  it('aligns the last packet cell with the sampled map even on fractional glyph boundaries', () => {
+    const grid = terminalGridGeometry(391, 851, 8.25, 13.8);
+    expect([grid.columns, grid.rows]).toEqual([48, 62]);
+    expect(grid.cw * grid.columns).toBeCloseTo(391);
+    expect(grid.ch * grid.rows).toBeCloseTo(851);
+    expect(terminalGridGeometry(0, 0, 8, 12)).toEqual({ columns: 1, rows: 1, cw: 0, ch: 0 });
+  });
+
+  it('coalesces packet readbacks and paints the last camera frame without reviving cleared traffic', () => {
+    vi.useFakeTimers();
+    try {
+      const paint = vi.fn();
+      const sampler = terminalFrameSampler<string>(paint);
+      sampler.sample('first');
+      vi.advanceTimersByTime(15);
+      sampler.sample('panning');
+      vi.advanceTimersByTime(15);
+      sampler.sample('settled');
+      expect(paint.mock.calls).toEqual([['first']]);
+      vi.advanceTimersByTime(10);
+      expect(paint.mock.calls).toEqual([['first'], ['settled']]);
+      sampler.sample('residue');
+      sampler.sample('cleared', true);
+      sampler.sample('pending');
+      sampler.reset();
+      vi.advanceTimersByTime(100);
+      expect(paint.mock.calls).toEqual([['first'], ['settled'], ['cleared']]);
+      sampler.sample('resumed');
+      expect(paint).toHaveBeenLastCalledWith('resumed');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('validates saved settings without reading or overwriting other appearance preferences', () => {
     for (const raw of [null, 'null', '{bad', '[]', '{"size":-20,"palette":"ultraviolet","glyphs":"html"}']) expect(terminalPreferences(raw)).toEqual(TERMINAL_DEFAULTS);
     expect(terminalPreferences('{"palette":"amber","glyphs":"ascii","size":16}')).toEqual({ palette:'amber', glyphs:'ascii', size:16 });

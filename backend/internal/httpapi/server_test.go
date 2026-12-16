@@ -217,15 +217,21 @@ func TestSSEHelloHasNoIDAndReplayIsOrdered(t *testing.T) {
 	hub := NewHub(state.BootID())
 	hub.Publish(engine.Event{Name: "node", Seq: 1, Data: map[string]any{"seq": 1}})
 	hub.Publish(engine.Event{Name: "packet", Seq: 2, Data: map[string]any{"seq": 2}})
+	for seq := uint64(3); seq <= 33; seq++ {
+		hub.Publish(engine.Event{Name: "packet", Seq: seq, Data: map[string]any{"seq": seq}})
+	}
 	server, err := New(state, hub, func() bool { return true }, "test", "abc", PublicBasemapConfig{Provider: "openfreemap"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	writer := &sseRaceWriter{header: make(http.Header)}
 	writer.flush = func(count int) {
-		if count >= 3 {
+		if count == 1 {
+			hub.Publish(engine.Event{Name: "packet", Seq: 34, Data: map[string]any{"seq": 34}})
+		}
+		if count >= 4 {
 			cancel()
 		}
 	}
@@ -238,6 +244,9 @@ func TestSSEHelloHasNoIDAndReplayIsOrdered(t *testing.T) {
 	first, second := strings.Index(body, "id: 1\n"), strings.Index(body, "id: 2\n")
 	if first < 0 || second <= first {
 		t.Fatalf("replay was not ordered after hello: %q", body)
+	}
+	if writer.count != 4 || strings.Count(body, "id: ") != 34 || !strings.HasSuffix(body, "id: 34\nevent: packet\ndata: {\"seq\":34}\n\n") {
+		t.Fatal("expected separate hello, two ordered replay batches, then the live event")
 	}
 }
 

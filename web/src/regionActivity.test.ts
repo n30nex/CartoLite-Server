@@ -13,6 +13,7 @@ import {
   LONG_HAUL_MIN_KM,
   packetEndpointDistanceKm,
   potentialLongHaulPacket,
+  stationPulses,
 } from './packetAnimator';
 
 function endpoint(id: string, lat: number, lng: number): EndpointV2 {
@@ -42,6 +43,24 @@ const regions = new Map([
 ]);
 
 describe('live region traffic planning', () => {
+  it('requires a confirmed handoff for end-to-end cues, even when both outer endpoints are known', () => {
+    const relay = endpoint('near', 43.24, -79.94);
+    const view = packet(endpoint('ham-node', 43.24, -79.95), relay);
+    const destination = endpoint('far-node', 44.0, -77.25);
+    for (const from of [endpoint('another', 44.0, -77.24), { ...relay, lng: -77.24 }]) {
+      view.segments[1] = { routeId: 'second', from, to: destination };
+      expect(packetEndpointDistanceKm(view)).toBe(0);
+      expect(potentialLongHaulPacket(view)).toBe(false);
+      expect(planRegionTraffic(view, regions, 100)).toBeNull();
+      expect(stationPulses(view.segments, [.5, .5], 2000).map(p => [p.kind, p.start])).toEqual([
+        ['source', 0], ['arrival', 1000], ['source', 1000], ['arrival', 2000],
+      ]);
+    }
+    view.segments[1] = { routeId: 'second', from: { ...relay }, to: destination };
+    expect(potentialLongHaulPacket(view)).toBe(true);
+    expect(planRegionTraffic(view, regions, 100)?.longHaul).toBe(true);
+  });
+
   it('pulses a local region only once', () => {
     const view = packet(endpoint('ham-node', 43.24, -79.95), endpoint('ham-node', 43.24, -79.95));
     const plan = planRegionTraffic(view, regions, 1_000);

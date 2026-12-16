@@ -194,6 +194,7 @@ export function mountSignal(app: HTMLElement, stage: HTMLElement) {
   refresh();
   return {
     receive,
+    resetActivity() { park(); showCount(); },
     setMotionEnabled(value: boolean) {
       enabled = value;
       if (!enabled) { clearArcs(); app.classList.remove('traffic-awake'); }

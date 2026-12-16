@@ -1,11 +1,48 @@
 import { describe, expect, it, vi } from 'vitest';
-import { adaptiveSurfacePath, geographicSegmentPoint, surfaceArc, surfacePathPoint, surfaceTrail, TerrainProjector } from './terrainProjection';
+import { adaptiveSurfacePath, geographicSegmentPoint, surfaceArc, surfacePathPoint, surfaceTrail, TerrainProjector, traceSurfacePath } from './terrainProjection';
 import type { EndpointV2 } from './types';
 
 const endpoint = (lng: number, lat: number): EndpointV2 => ({ id: `${lng}:${lat}`, label: 'Synthetic', lng, lat });
 const segment = { routeId: 'synthetic', from: endpoint(-116, 51), to: endpoint(-115, 51) };
 
 describe('terrain-aware packet geometry', () => {
+  it('reuses flat endpoints across packet heads and station wakes until the camera changes', () => {
+    const project = vi.fn(([x, y]: [number, number]) => ({ x, y }));
+    const projection = new TerrainProjector({ project });
+    projection.projectSegment(segment);
+    projection.projectEndpoint(segment.from);
+    projection.projectEndpoint(segment.to);
+    expect(project).toHaveBeenCalledTimes(2);
+    projection.reset();
+    projection.projectEndpoint(segment.from);
+    expect(project).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps clipped intervals empty and never mutates shared samples while trimming a trail', () => {
+    const path = [
+      { x: 0, y: 0, progress: 0 }, { x: 20, y: 0, progress: .2 },
+      { x: 80, y: 0, progress: .8, breakBefore: true }, { x: 100, y: 0, progress: 1 },
+    ].map(point => Object.freeze(point));
+    expect(surfacePathPoint(path, .2).x).toBe(20);
+    expect(surfacePathPoint(path, .5).visible).toBe(false);
+    expect(surfaceTrail(path, .5, 40)).toEqual([]);
+    expect(surfaceTrail(path, .8, 40).map(p => p.x)).toEqual([80]);
+    expect(surfaceTrail(path, 1, 100).map(p => p.x)).toEqual([80, 100]);
+    expect(surfaceTrail(path, 1, Infinity).map(p => p.x)).toEqual([0, 20, 80, 100]);
+    expect(surfacePathPoint(path.slice(2), .3).visible).toBe(false);
+  });
+
+  it('does not draw from a hidden or invalid sample to the next visible point', () => {
+    const context = { beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn() };
+    for (const hidden of [{ x: -100, y: -100, visible: false }, { x: NaN, y: 0 }]) {
+      const path = [{ x: 0, y: 0 }, hidden, { x: 50, y: 0 }];
+      traceSurfacePath(context as unknown as CanvasRenderingContext2D, path);
+      expect(surfacePathPoint(path, .75).visible).toBe(false);
+      expect(context.lineTo).not.toHaveBeenCalled();
+    }
+    expect(context.moveTo).toHaveBeenCalledTimes(4);
+  });
+
   it('keeps the flat path to two projections and samples intervening terrain in 3D', () => {
     let terrain = false;
     const project = vi.fn(([lng, lat]: [number, number]) => ({

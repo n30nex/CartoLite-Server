@@ -5,6 +5,43 @@ export type TerminalPalette = 'ansi' | 'amber' | 'green';
 export interface TerminalPreferences { palette: TerminalPalette; glyphs: 'braille' | 'ascii'; size: number }
 export const TERMINAL_DEFAULTS: TerminalPreferences = { palette: 'ansi', glyphs: 'braille', size: 12 };
 
+// The GPU and the packet sampler divide the full viewport into whole cells.
+// Reusing the nominal font metrics for placement drifts by up to one cell.
+export function terminalGridGeometry(width: number, height: number, glyphWidth: number, glyphHeight: number) {
+  const columns = Math.max(1, Math.ceil(width / glyphWidth));
+  const rows = Math.max(1, Math.ceil(height / glyphHeight));
+  return { columns, rows, cw: width / columns, ch: height / rows };
+}
+
+/** Limit expensive character readbacks while retaining the final projection. */
+export function terminalFrameSampler<T>(paint: (source: T) => void) {
+  let last = -Infinity;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let latest: T | undefined;
+  function reset() {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    latest = undefined;
+    last = -Infinity;
+  }
+  function flush() {
+    const source = latest;
+    reset();
+    if (source === undefined) return;
+    last = performance.now();
+    paint(source);
+  }
+  return {
+    reset,
+    sample(source: T, immediate = false) {
+      latest = source;
+      const wait = last + 40 - performance.now();
+      if (immediate || wait <= 0) flush();
+      else if (timer === undefined) timer = setTimeout(flush, Math.ceil(wait));
+    },
+  };
+}
+
 export function terminalPreferences(raw: string | null): TerminalPreferences {
   try {
     const value = JSON.parse(raw ?? '{}');

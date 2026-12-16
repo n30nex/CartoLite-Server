@@ -28,6 +28,42 @@ describe('sequenceAction', () => {
 });
 
 describe('LiveStore', () => {
+  it('advances the cursor without copying the node collection for an identical observation', () => {
+    const store = new LiveStore(initial);
+    const updates = vi.fn(); store.subscribe(updates);
+    const before = store.snapshot.nodes;
+    store.upsertNode({ ...nodes[0]! }, 8);
+    expect(store.snapshot.seq).toBe(8);
+    expect(store.snapshot.nodes).toBe(before);
+    expect(updates).toHaveBeenCalledTimes(1);
+    store.destroy();
+  });
+
+  it('keeps link orientation across reversals but passes the real direction to motion', () => {
+    const store = new LiveStore(initial);
+    const segment = { routeId: 'link', fromId: 'a', toId: 'b' };
+    const packet = { seq: 8, id: 'first', at: 20, mode: 'route' as const, payloadType: 'Text' as const, segments: [segment] };
+    store.applyPacket(packet);
+    const reverse = store.applyPacket({ ...packet, seq: 9, id: 'second', at: 21,
+      segments: [{ ...segment, fromId: 'b', toId: 'a' }] });
+    expect(reverse).toMatchObject({ segments: [{ from: { id: 'b' }, to: { id: 'a' } }] });
+    expect(store.adjacentRoutes('b')).toMatchObject([{ fromId: 'a', toId: 'b', packetCount: 2 }]);
+    store.destroy();
+  });
+
+  it('rejects self links and route ID conflicts atomically, including inside one packet', () => {
+    const store = new LiveStore({ ...initial, nodes: [...nodes, { ...nodes[0]!, id: 'c' }], routes: [existingRoute()] });
+    const first = { routeId: 'new', fromId: 'a', toId: 'b' };
+    const packet = { seq: 8, id: 'conflict', at: 20, mode: 'route' as const, payloadType: 'Text' as const };
+    for (const second of [{ ...first, toId: 'a' }, { ...first, toId: 'c' }, { ...first, routeId: 'r1', toId: 'c' }]) {
+      expect(store.applyPacket({ ...packet, segments: [first, second] })).toBeNull();
+    }
+    expect(store.adjacentRoutes('a')).toEqual([existingRoute()]);
+    expect(store.adjacentRoutes('c')).toEqual([]);
+    expect(() => assertStateV2({ ...initial, routes: [{ ...existingRoute(), toId: 'a' }] })).toThrow('invalid route');
+    store.destroy();
+  });
+
   it('inspects pending links and drops their indexes on snapshot replacement', () => {
     const store = new LiveStore(initial);
     store.applyPacket({ seq: 8, id: 'packet', at: 20, mode: 'route', payloadType: 'Trace',

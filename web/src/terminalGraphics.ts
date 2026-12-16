@@ -1,3 +1,4 @@
+import { revealScene } from './sceneMotion';
 import type { CustomLayerInterface, Map as LibreMap } from 'maplibre-gl';
 
 const VERTEX = `#version 300 es
@@ -96,6 +97,7 @@ export function terminalGraphics(map: LibreMap, config: () => { columns: number;
     });
   }
   const metrics = map.getContainer().dataset;
+  let firstFrame = true;
   let atlasFont = '';
   let parallel: KHR_parallel_shader_compile | null = null, compileStarted = 0;
   function release() {
@@ -212,6 +214,7 @@ export function terminalGraphics(map: LibreMap, config: () => { columns: number;
         g.drawArrays(g.TRIANGLES,0,3);
         if (metrics.terminalRenderer !== 'webgl2') {
           metrics.terminalRenderer = 'webgl2';
+          if (firstFrame) { firstFrame = false; revealScene(map.getCanvas()); }
           map.once('idle', recapture);
         }
         metrics.terminalGridCells=String(options.mode === 3 ? 0 : columns*rows);

@@ -11,12 +11,16 @@ test('Netgraph renders stable topology, inspection, and synchronized musical hop
     if (message.type() === 'error') consoleErrors.push(message.text());
   });
   await page.route('**/api/state', (route) => route.fulfill({ json: state }));
+  // Hold the live event until the browser has actually enabled sound. The
+  // initial topology and the opt-in gesture must both be silent.
+  let releaseTraffic!: () => void;
+  const soundReady = new Promise<void>((resolve) => { releaseTraffic = resolve; });
   await page.route('**/api/events**', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    await soundReady;
     const packet = {
       seq: 1,
       id: 'netgraph-packet',
-      at: now,
+      at: Date.now(),
       payloadType: 'Text',
       mode: 'route',
       segments: [
@@ -50,8 +54,11 @@ test('Netgraph renders stable topology, inspection, and synchronized musical hop
   await page.locator('#sound-button').click();
   await page.locator('#sound-toggle').click();
   await expect(page.locator('#sound-state')).toHaveText('On');
+  const oscillatorCount = () => page.evaluate(() => (window as unknown as { __netgraphOscillators: number }).__netgraphOscillators);
+  expect(await oscillatorCount()).toBe(0);
+  releaseTraffic();
   await expect.poll(() => page.locator('#sound-activity').getAttribute('data-scheduled').then(Number), { timeout: 6_000 }).toBe(4);
-  expect(await page.evaluate(() => (window as unknown as { __netgraphOscillators: number }).__netgraphOscillators)).toBe(4);
+  expect(await oscillatorCount()).toBe(4);
   await expect(stage).toHaveAttribute('data-last-packet-hops', '4');
   await expect(stage).toHaveAttribute('data-last-region-traffic', 'long-haul');
   await expect.poll(() => stage.getAttribute('data-active-region-labels').then(Number), { timeout: 8_000 }).toBeGreaterThan(0);

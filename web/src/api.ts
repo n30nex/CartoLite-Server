@@ -37,8 +37,13 @@ export interface LiveFeedHandlers {
   onError(error: Error): void;
 }
 
+// A visibility recovery may finish before the platform's delayed wake signal.
+const RESUME_HANDSHAKE_MS = 1_000;
+
 export class LiveFeed {
   #source?: EventSource;
+  #handshakeUntil = 0;
+  #wakeCheck?: number;
   #bootId: string;
   #seq: number;
   #replayThrough = 0;
@@ -78,7 +83,24 @@ export class LiveFeed {
   }
 
   resume(): Promise<void> {
+    const source = this.#source;
+    const remaining = this.#handshakeUntil - performance.now();
+    if (source && source.readyState === EventSource.CONNECTING && remaining > 0) {
+      // Let the fresh cursor connect. Repeated wakeups cannot extend the
+      // deadline, and a stalled handshake gets one recovery at the deadline.
+      this.#wakeCheck ??= window.setTimeout(() => {
+        this.#wakeCheck = undefined;
+        if (this.#source === source && source.readyState !== EventSource.OPEN) void this.#requestRecovery();
+      }, Math.ceil(remaining));
+      return Promise.resolve();
+    }
     return this.#requestRecovery();
+  }
+
+  #endHandshake(): void {
+    this.#handshakeUntil = 0;
+    if (this.#wakeCheck !== undefined) window.clearTimeout(this.#wakeCheck);
+    this.#wakeCheck = undefined;
   }
 
   // A cached page can get pagehide before visibilitychange, and can be
@@ -110,26 +132,32 @@ export class LiveFeed {
     this.#closeSource();
   }
 
-  #connect(): void {
+  #connect(recovered = false): void {
     if (this.#source || this.#stopped || this.#suspended || document.hidden) return;
     this.#replayThrough = this.#seq;
     const cursor = new URLSearchParams({ bootId: this.#bootId, after: String(this.#seq) });
     const source = new EventSource(`/api/events?${cursor.toString()}`, { withCredentials: true });
     this.#source = source;
+    this.#handshakeUntil = recovered ? performance.now() + RESUME_HANDSHAKE_MS : 0;
     const current = (): boolean => this.#source === source && !this.#recovering && !this.#stopped && !document.hidden;
     source.onopen = () => {
       if (!current()) return;
+      this.#endHandshake();
       this.#recoveryFailures = 0;
       this.#handlers.onConnection(true);
     };
     source.onerror = () => {
       if (!current()) return;
+      const waitingForWake = this.#wakeCheck !== undefined;
+      this.#endHandshake();
       this.#handlers.onConnection(false);
       // Native retries stop after a refused stream (for example an HTTP 503).
       if (source.readyState === EventSource.CLOSED) {
         this.#closeSource();
         this.#recoveryFailures += 1;
         this.#scheduleRecovery();
+      } else if (waitingForWake) {
+        void this.#requestRecovery();
       }
     };
     source.addEventListener('hello', (event) => { if (current()) this.#handleHello(event); });
@@ -146,6 +174,7 @@ export class LiveFeed {
   }
 
   #closeSource(): void {
+    this.#endHandshake();
     const source = this.#source;
     this.#source = undefined;
     source?.close();
@@ -239,7 +268,7 @@ export class LiveFeed {
         this.#recovering = undefined;
         this.#recoveryAbort = undefined;
         if (this.#stopped) return;
-        if (recovered) this.#connect();
+        if (recovered) this.#connect(true);
         else this.#scheduleRecovery();
       });
     this.#recovering = recovery;

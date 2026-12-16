@@ -1,3 +1,4 @@
+import { revealSubject } from '../sceneMotion';
 import { setControlState } from '../controlSignals';
 import { mountFollowIgnore } from '../followControls';
 import { LANGUAGE_EVENT, setCopy, t } from '../language';
@@ -40,12 +41,33 @@ export function mountGraphFollow(graph: Pick<NetgraphRenderer, 'getNodes' | 'hol
   const filterChanged=()=>{queue.clear();clearActivity();pause();};
   stage.addEventListener('graphfilter',filterChanged);
   function tick():void {
-    if(!enabled||document.hidden)return;
-    if(held){card.querySelector('[data-state]')!.textContent=t('Held · explore freely');return;}
-    const packet=queue.take(performance.now());
-    if(packet){current=packet;inspect.disabled=false;const summary=followSummary(packet);card.querySelector('[data-title]')!.textContent=summary.title;card.querySelector('[data-detail]')!.textContent=summary.detail;graph.followPacket(packet);}
-    const remaining=queue.remaining(performance.now());if(!remaining&&current)clearActivity();card.querySelector('output')!.value=remaining?`${remaining}s`:'';card.querySelector('progress')!.value=remaining;
-    card.querySelector('[data-state]')!.textContent=t(remaining?'Next activity in':'Waiting for activity');
+    if (!enabled || document.hidden) return;
+    const state = card.querySelector('[data-state]')!;
+    if (held) {
+      const label = t('Held · explore freely');
+      if (state.textContent !== label) state.textContent = label;
+      return;
+    }
+    const now = performance.now();
+    const packet = queue.take(now);
+    if (packet) {
+      current = packet;
+      inspect.disabled = false;
+      const summary = followSummary(packet);
+      card.querySelector('[data-title]')!.textContent = summary.title;
+      card.querySelector('[data-detail]')!.textContent = summary.detail;
+      revealSubject(card);
+      graph.followPacket(packet);
+    }
+    const remaining = queue.remaining(now);
+    if (!remaining && current) clearActivity();
+    const output = card.querySelector('output')!;
+    const progress = card.querySelector('progress')!;
+    const countdown = remaining ? String(remaining) + 's' : '';
+    const label = t(remaining ? 'Next activity in' : 'Waiting for activity');
+    if (output.value !== countdown) output.value = countdown;
+    if (progress.value !== remaining) progress.value = remaining;
+    if (state.textContent !== label) state.textContent = label;
   }
   const destroyIgnore = mountFollowIgnore(card.querySelector<HTMLElement>('.follow-actions')!,
     () => graph.getNodes().values(), () => current, ids => {
@@ -67,5 +89,39 @@ export function mountGraphFollow(graph: Pick<NetgraphRenderer, 'getNodes' | 'hol
   window.addEventListener(LANGUAGE_EVENT, translate);
   translate();
   const timer=window.setInterval(tick,250);
-  return {offer(packet:PacketView){if(!enabled||!queue.accepts(packet))return;const points=followEndpoints(packet);if(!points.every(p=>graph.nodeInRegions(p.id)))return;if(matches && (scope.value==='node'?!points.some(p=>matches!(p.id)):!points.every(p=>matches!(p.id))))return;const nearby=points.some(point=>{const p=graph.projectEndpoint(point);return p.x>=0&&p.x<=stage.clientWidth&&p.y>=0&&p.y<=stage.clientHeight;});const now=performance.now();queue.offer(packet,nearby?2:0,now);if(!held&&!queue.remaining(now))tick();},destroy(){destroyIgnore();window.removeEventListener(LANGUAGE_EVENT,translate);clearInterval(timer);document.removeEventListener('keydown',dismiss);stage.removeEventListener('pointerdown',pause);stage.removeEventListener('wheel',pause);stage.removeEventListener('keydown',pause);stage.removeEventListener('graphnavigate',pause);stage.removeEventListener('graphfilter',filterChanged);card.remove();button.remove();}};
+  return {
+    reset() {
+      if (!enabled) return;
+      queue.clear();
+      queue.setHeld(held, performance.now());
+      clearActivity();
+      graph.holdView();
+      tick();
+    },
+    offer(packet: PacketView) {
+      if (!enabled || !queue.accepts(packet)) return;
+      const points = followEndpoints(packet);
+      if (!points.every(p => graph.nodeInRegions(p.id))) return;
+      if (matches && (scope.value === 'node' ? !points.some(p => matches!(p.id)) : !points.every(p => matches!(p.id)))) return;
+      const nearby = points.some(point => {
+        const p = graph.projectEndpoint(point);
+        return p.x >= 0 && p.x <= stage.clientWidth && p.y >= 0 && p.y <= stage.clientHeight;
+      });
+      const now = performance.now();
+      queue.offer(packet, nearby ? 2 : 0, now);
+      if (!held && !queue.remaining(now)) tick();
+    },
+    destroy() {
+      destroyIgnore();
+      window.removeEventListener(LANGUAGE_EVENT, translate);
+      clearInterval(timer);
+      document.removeEventListener('keydown', dismiss);
+      stage.removeEventListener('pointerdown', pause);
+      stage.removeEventListener('wheel', pause);
+      stage.removeEventListener('keydown', pause);
+      stage.removeEventListener('graphnavigate', pause);
+      stage.removeEventListener('graphfilter', filterChanged);
+      card.remove(); button.remove();
+    },
+  };
 }

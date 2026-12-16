@@ -5,6 +5,7 @@ import { PACKET_KIND_COLORS } from './trafficVisuals';
 import {
   capNewest,
   DESTINATION_BLOOM_MS,
+  expireDecorations,
   geographicDistanceKm,
   interpolateScreenPoint,
   MAX_ACTIVE_EFFECTS,
@@ -30,6 +31,7 @@ import {
   routeDistanceKm,
   routeDuration,
   routeMotion,
+  routeTiming,
   segmentNearViewport,
   segmentTravelWeights,
   shouldRefreshResidueCache,
@@ -47,6 +49,26 @@ function segment(id: string, from: EndpointV2, to: EndpointV2): RouteSegmentView
 }
 
 describe('packet animation limits', () => {
+  it('keeps a short confirmed hop in the shared timeline without extending the measured distance', () => {
+    const a = endpoint('a', 0, 0);
+    const b = endpoint('b', 0, 0.000001);
+    const segments = [segment('ab', a, b), segment('bc', b, endpoint('c', 0, 1))];
+    const timeline = routeTiming(segments);
+    expect(timeline.duration).toEqual(routeDuration(segments));
+    expect(timeline.weights[0]).toBeGreaterThan(0);
+    expect(timeline.weights[0]! + timeline.weights[1]!).toBeCloseTo(1);
+    expect(routeTiming([])).toEqual({ duration: 0, weights: [] });
+  });
+
+  it('expires out-of-order decoration in place, preserving the order of survivors', () => {
+    const items = [50, 10, 60, 30, 90].map(addedAt => ({ addedAt }));
+    expect(expireDecorations(items, 100, 70)).toBe(true);
+    expect(items.map(item => item.addedAt)).toEqual([50, 60, 90]);
+    expect(expireDecorations(items, 100, 70)).toBe(false);
+    expect(expireDecorations(items, 100, 0)).toBe(true);
+    expect(items).toHaveLength(0);
+  });
+
   it('keeps crossing effects and rejects offscreen-only effects', () => {
     expect(segmentNearViewport({ x: -50, y: 50 }, { x: 150, y: 50 }, 100, 100, 10)).toBe(true);
     expect(segmentNearViewport({ x: 200, y: 200 }, { x: 300, y: 300 }, 100, 100, 10)).toBe(false);
@@ -207,6 +229,53 @@ describe('PacketAnimator motion preference lifecycle', () => {
     vi.unstubAllGlobals();
   });
 
+  it('wakes both sides of a break on time and reuses completed trails on a new departure', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const now = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const frames = vi.spyOn(window, 'requestAnimationFrame').mockReturnValue(1);
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const paint = (at: number) => frames.mock.calls.at(-1)![0](at);
+    const gradient = () => ({ addColorStop: vi.fn() });
+    const context = {
+      clearRect: vi.fn(), setTransform: vi.fn(), drawImage: vi.fn(), setLineDash: vi.fn(),
+      save: vi.fn(), restore: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(), beginPath: vi.fn(),
+      stroke: vi.fn(), fill: vi.fn(), arc: vi.fn(), closePath: vi.fn(), rect: vi.fn(),
+      createLinearGradient: gradient, createRadialGradient: gradient,
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context as unknown as CanvasRenderingContext2D);
+    const map = {
+      on: vi.fn(), off: vi.fn(), getZoom: () => 5, getContainer: () => document.createElement('div'),
+      project: ([x, y]: [number, number]) => ({ x, y }),
+    } as unknown as maplibregl.Map;
+    const canvas = document.createElement('canvas');
+    const animator = new PacketAnimator(map, canvas);
+    const packet: RoutePacketView = {
+      seq: 1, id: 'split', at: 1, payloadType: 'Trace', mode: 'route',
+      segments: [
+        segment('ab', endpoint('a', 0, 0), endpoint('b', 0, 10)),
+        segment('cd', endpoint('c', 0, 80), endpoint('d', 0, 90)),
+      ],
+    };
+    animator.add(packet, { longHaul: true });
+    paint(0);
+    expect(canvas.dataset.lastPacketRange).toBe('standard');
+    expect(canvas.dataset.wakesScheduled).toBe('1');
+    expect(context.drawImage).not.toHaveBeenCalled();
+    paint(1600);
+    expect(canvas.dataset.wakesScheduled).toBe('3');
+    expect(canvas.dataset.residueCount).toBe('1');
+    expect(context.drawImage).toHaveBeenCalledOnce();
+    context.clearRect.mockClear();
+    now.mockReturnValue(1601);
+    animator.add({ ...packet, seq: 2, id: 'next' });
+    paint(1601);
+    expect(context.clearRect).toHaveBeenCalledOnce();
+    expect(context.drawImage).toHaveBeenCalledTimes(2);
+    animator.destroy();
+    expect(canvas.dataset.activeCount).toBe('0');
+    expect(canvas.dataset.residueCount).toBe('0');
+  });
+
   it('marks its canvas mode and switches without completing or restarting an active route', () => {
     const motionListener: { current?: (event: MediaQueryListEvent) => void } = {};
     const motionQuery = {
@@ -330,6 +399,13 @@ describe('PacketAnimator motion preference lifecycle', () => {
     expect(canvas.dataset.motionMode).toBe('static');
     expect(state.activeRoutes[0]?.completedSegments).toBe(1);
     expect(state.residue).toEqual([expect.objectContaining({ addedAt: 500 })]);
+    animator.add({
+      seq: 2, id: 'packet-static-partial', at: 2, payloadType: 'ACK', mode: 'route',
+      segments: [segment('ab', a, b), segment('cd', endpoint('c', 50, -120), endpoint('d', 50.1, -120))],
+    });
+    expect(canvas.dataset.wakesScheduled).toBe('6');
+    expect(state.residue).toHaveLength(3);
+    expect(state.activeRoutes[1]?.completedSegments).toBe(2);
     animator.destroy();
   });
 

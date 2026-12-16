@@ -1,11 +1,12 @@
 import {
+  continuousRoute,
   geographicDistanceKm,
   LONG_HAUL_MIN_KM,
   routeDuration,
 } from './packetAnimator';
 import type { NetgraphAreaAnchor } from './netgraph/areas';
 import { normalizePacketKind, type PacketKind } from './trafficVisuals';
-import type { PacketView, RoutePacketView } from './types';
+import type { PacketView } from './types';
 
 export const REGION_LOCAL_PULSE_MS = 3_200;
 export const REGION_CROSS_PULSE_MS = 3_800;
@@ -46,10 +47,9 @@ export function planRegionTraffic(
   assignments: ReadonlyMap<string, NetgraphAreaAnchor>,
   startedAt: number,
 ): RegionTrafficPlan | null {
-  if (packet.mode !== 'route' || packet.segments.length === 0) return null;
-  const route = packet as RoutePacketView;
-  const sourceEndpoint = route.segments[0]!.from;
-  const destinationEndpoint = route.segments[route.segments.length - 1]!.to;
+  if (packet.mode !== 'route' || !continuousRoute(packet.segments)) return null;
+  const sourceEndpoint = packet.segments[0]!.from;
+  const destinationEndpoint = packet.segments[packet.segments.length - 1]!.to;
   const source = assignments.get(sourceEndpoint.id);
   const destination = assignments.get(destinationEndpoint.id);
   if (!source || !destination) return null;
@@ -73,7 +73,7 @@ export function planRegionTraffic(
     };
   }
 
-  const arrivalDelay = routeDuration(route.segments);
+  const arrivalDelay = routeDuration(packet.segments);
 
   return {
     source,
