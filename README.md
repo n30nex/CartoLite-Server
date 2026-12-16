@@ -10,6 +10,8 @@
 
 Turn a MeshCore MQTT feed into a geographic map, an interactive topology diagram and an optional ASCII map. One small service, no database, and no map key required. Published images run on **Intel/AMD and ARM64**, including 64-bit Raspberry Pi hosts.
 
+[Repeater details](docs/repeater-inspector.md) lets you search neighbours, compare distances and inspect links. Operators can optionally connect a public Beacon origin for radio and site records.
+
 ![CartoLite map with scope controls](https://github.com/n30nex/CartoLite-Server/releases/download/v0.21.0/scope-focus-1280.png)
 
 *Screenshots use synthetic traffic. [More screenshots and verification](https://github.com/n30nex/CartoLite-Server/releases/latest).*

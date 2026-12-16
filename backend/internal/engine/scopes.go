@@ -32,9 +32,11 @@ func (e *Engine) updateScopeSnapshot(now time.Time) {
 	if !e.feed {
 		e.scopes.LastGap = at
 	}
-	body, err := json.Marshal(e.scopes.Snapshot(e.scopeNodeIDs(true), at, e.feed))
+	snapshot := e.scopes.Snapshot(e.scopeNodeIDs(true), at, e.feed)
+	body, err := json.Marshal(snapshot)
 	if err == nil {
 		e.scopeSnapshot.Store(body)
+		e.indexStations(at, snapshot.Nodes)
 	}
 }
 

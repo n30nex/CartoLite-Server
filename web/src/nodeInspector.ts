@@ -182,6 +182,8 @@ export function createNodeInspectorContent(
     now?: number;
     regionLabel?: string;
     windowLabel?: string;
+    linkWindow?: string;
+    nodes?: Pick<ReadonlyMap<string, NodeV2>, 'get'>;
     follow?: boolean;
     onClose?: () => void;
     onSelectNeighbor: (nodeID: string) => void;
@@ -234,9 +236,34 @@ export function createNodeInspectorContent(
   appendFact(ownerDocument, facts, 'Neighbours', String(model.neighbors.length));
   root.append(facts);
 
+  const nodes = options.nodes;
+  if (model.node.role === 'repeater' && nodes) {
+    const open = ownerDocument.createElement('button');
+    open.type = 'button';
+    open.className = 'repeater-open';
+    open.setAttribute('aria-haspopup', 'dialog');
+    open.setAttribute('aria-label', t('Repeater details'));
+    open.innerHTML = '<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4a10 10 0 0 0 0 13M19 4a10 10 0 0 1 0 13M8 7a5 5 0 0 0 0 7m8-7a5 5 0 0 1 0 7M8 21l4-9 4 9m-6-3h4"/><circle cx="12" cy="10" r="1.6"/></svg>';
+    open.append(t('Repeater details'));
+    open.addEventListener('click', async () => {
+      if (ownerDocument.querySelector('dialog[open]')) return;
+      try {
+        const { showRepeater } = await import('./repeaterDialog');
+        if (open.isConnected && !ownerDocument.querySelector('dialog[open]')) {
+          showRepeater(open, model, nodes, options.linkWindow ?? options.windowLabel ?? '',
+            options.onSelectNeighbor, options.onProfile ?? options.onInspectConnection, !!options.onProfile);
+        }
+      } catch {
+        open.textContent = t('Details unavailable · Retry');
+      }
+    });
+    root.append(open);
+  }
+
   const heading = ownerDocument.createElement('h3');
+  const windowLabel = options.windowLabel ?? options.linkWindow;
   heading.textContent = model.neighbors.length === 0 ? t('No neighbours in this route window')
-    : `${t('Neighbours')} · ${options.windowLabel ? t('heard within') + ' ' + options.windowLabel : t('newest first')}`;
+    : [t('Neighbours'), windowLabel ? t('heard within') + ' ' + windowLabel : t('newest first')].join(' · ');
   root.append(heading);
   if (model.neighbors.length === 0) return root;
   const help = observationHelp(ownerDocument, 'Totals include earlier observations; the window selects which links appear.');
@@ -258,7 +285,7 @@ export function createNodeInspectorContent(
     const packets = observationTotal(neighbor.packetCount);
     const kind = normalizePacketKind(neighbor.lastKind);
     traffic.dataset.kind = kind;
-    traffic.textContent = `${kind} · ${packets} · ${relativeTime(neighbor.lastHeard, now)}`;
+    traffic.textContent = [kind === 'Other' ? '' : kind, packets, relativeTime(neighbor.lastHeard, now)].filter(Boolean).join(' · ');
     button.append(label, role, traffic);
     button.addEventListener('click', () => options.onSelectNeighbor(neighbor.id));
     const inspectLink = options.onInspectConnection ?? options.onProfile;
