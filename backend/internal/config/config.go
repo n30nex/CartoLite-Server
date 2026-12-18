@@ -10,9 +10,12 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/n30nex/cartolite-server/backend/internal/repeater"
 )
 
 type Config struct {
+	MeshMapper      *repeater.MeshMapper
 	HTTPAddr        string
 	Checkpoint      string
 	MQTTEnabled     bool
@@ -52,6 +55,15 @@ func Load(version, gitSHA string) (Config, error) {
 		return Config{}, err
 	}
 	c.Regions = regions
+	region := strings.TrimSpace(os.Getenv("MESHMAPPER_REGION"))
+	key := strings.TrimSpace(os.Getenv("MESHMAPPER_API_KEY"))
+	if region == "" && key != "" {
+		return Config{}, fmt.Errorf("MESHMAPPER_REGION is required with MESHMAPPER_API_KEY")
+	}
+	c.MeshMapper, err = repeater.NewMeshMapper(region, key)
+	if err != nil {
+		return Config{}, err
+	}
 	c.InstanceName, c.MapHome, err = presentation()
 	if err != nil {
 		return Config{}, err

@@ -13,7 +13,13 @@ Choose a repeater on Map, Terminal (when enabled) or Netgraph, then select **Rep
 
 ## Operator settings
 
-By default only this instance's local evidence appears. Set `BEACON_ORIGIN` to the public HTTPS origin of your own compatible Beacon deployment, for example `https://beacon.example.org`, and recreate the service. Leave out paths, credentials and queries. Leave blank to disable external lookups. The provider can include imported MeshMapper site records. This release contains no Canada-specific provider address or credential.
+Set up [direct MeshMapper access](../README.md#direct-meshmapper-setup) with `MESHMAPPER_REGION` and `MESHMAPPER_API_KEY` in the private Compose environment. One region or grouped-region subdomain per instance is supported. Changing credentials requires recreating the container. Both directories are off by default. A key without a region is a configuration error.
+
+The first eligible lookup fetches `https://<region>.meshmapper.net/get_repeaters.php` over HTTPS with the key in `X-API-Key`. The provider can observe the server address and request time. No selected station, viewer identifier or search text is sent. The server shares one request among concurrent viewers and caches only parsed site data in memory for 30 minutes. It rejects redirects, private destinations, incomplete responses, exports over 8 MiB or 10,000 rows, duplicate identities and inactive records. An exact full identity match is required.
+
+A missing match means there was no eligible record for that station. For failures, check the service logs. HTTP 401 or 403 can indicate an invalid key, missing region or endpoint permission, or a server IP restriction. Verify the subdomain for a 404. A failed refresh clears expired data. The server waits five minutes before trying again, 30 minutes for 401, 403 or 404, and honours longer `Retry-After` delays. Reopening the inspector during a cooldown does not bypass it.
+
+Beacon works independently. Use a public HTTPS origin without a path, query or credentials in `BEACON_ORIGIN`. A blank value disables it. Both providers run in parallel when configured. The newer eligible site record wins, with direct data preferred on ties. Local link inspection stays available if either lookup fails. `status` describes Beacon or local mode. The optional `meshMapperStatus` reports `matched`, `unmatched` or `unavailable` for direct regional reads. `siteSource` identifies the displayed record.
 
 `GET /api/repeaters/{id}` accepts a displayed repeater's opaque CartoLite ID. The response separates local scopes, optional Beacon facts, matched peers and an optional site. No changes to traffic API v2. Names, prefixes and geographic proximity never join stations. Third-party records cannot add a node, route, location, scope vote, packet or sound.
 

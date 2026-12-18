@@ -62,6 +62,18 @@ func New(base string) *Client {
 	if err != nil || strings.HasSuffix(u.Hostname(), ".localhost") || strings.HasSuffix(u.Hostname(), ".local") {
 		return nil
 	}
+	return &Client{
+		base:    "https://" + u.Host + "/api/v1/nodes",
+		http:    newDirectoryHTTP(),
+		gate:    make(chan struct{}, 1),
+		pending: make(chan struct{}, 12),
+		details: make(map[string]cachedDetail),
+	}
+}
+
+// Each directory gets a separate transport. Never delegate lookups to an
+// environment proxy or forward credentials to a redirect destination.
+func newDirectoryHTTP() *http.Client {
 	dialer := net.Dialer{
 		Timeout: 3 * time.Second,
 		ControlContext: func(_ context.Context, _, addr string, _ syscall.RawConn) error {
@@ -72,20 +84,14 @@ func New(base string) *Client {
 			return nil
 		},
 	}
-	return &Client{
-		base: "https://" + u.Host + "/api/v1/nodes",
-		http: &http.Client{
-			Transport: &http.Transport{
-				DialContext:            dialer.DialContext,
-				IdleConnTimeout:        30 * time.Second,
-				TLSHandshakeTimeout:    3 * time.Second,
-				MaxResponseHeaderBytes: 32 << 10,
-			},
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	return &http.Client{
+		Transport: &http.Transport{
+			DialContext:            dialer.DialContext,
+			IdleConnTimeout:        30 * time.Second,
+			TLSHandshakeTimeout:    3 * time.Second,
+			MaxResponseHeaderBytes: 32 << 10,
 		},
-		gate:    make(chan struct{}, 1),
-		pending: make(chan struct{}, 12),
-		details: make(map[string]cachedDetail),
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
 

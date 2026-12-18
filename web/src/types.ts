@@ -94,7 +94,9 @@ export interface MobileRange {
 }
 export interface RepeaterInfo {
   id: string;
+  // Beacon and the optional regional lookup can succeed independently.
   status: 'matched' | 'unmatched' | 'unavailable' | 'local';
+  meshMapperStatus?: 'matched' | 'unmatched' | 'unavailable';
   scopes?: NodeScopes;
   beacon?: {
     firstSeen?: number; lastSeen?: number; lastAdvertAt?: number; stale?: boolean;

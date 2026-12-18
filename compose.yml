@@ -2,7 +2,7 @@ name: cartolite-server
 
 services:
   cartolite:
-    image: ${CARTOLITE_IMAGE:-ghcr.io/n30nex/cartolite-server:0.22.0}
+    image: ${CARTOLITE_IMAGE:-ghcr.io/n30nex/cartolite-server:0.23.0}
     restart: unless-stopped
     ports:
       - "${CARTOLITE_BIND_ADDR:-127.0.0.1}:${CARTOLITE_PORT:-8080}:8080"
@@ -14,6 +14,8 @@ services:
       MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-}
       MQTT_USERNAME: ${MQTT_USERNAME:-}
       MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      MESHMAPPER_REGION: ${MESHMAPPER_REGION:-}
+      MESHMAPPER_API_KEY: ${MESHMAPPER_API_KEY:-}
       BEACON_ORIGIN: ${BEACON_ORIGIN-}
       REGION_ALLOWLIST: ${REGION_ALLOWLIST:-}
       MQTT_INGEST_QUEUE_SIZE: ${MQTT_INGEST_QUEUE_SIZE:-4096}

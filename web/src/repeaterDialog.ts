@@ -85,9 +85,11 @@ function mobileRange(label: string, range: MobileRange): HTMLElement {
   return part;
 }
 
-function siteInfo(site: NonNullable<RepeaterInfo['site']>, viaBeacon: boolean): HTMLElement {
+function siteInfo(site: NonNullable<RepeaterInfo['site']>, source: RepeaterInfo['siteSource']): HTMLElement {
   const part = el('section', 'radio-section');
-  part.append(el('h3', '', viaBeacon ? t('MeshMapper via Beacon') : 'MeshMapper'));
+  const title = source === 'beacon' ? t('MeshMapper via Beacon')
+    : source === 'meshmapper' ? t('MeshMapper · Direct') : 'MeshMapper';
+  part.append(el('h3', '', title));
   const grid = el('dl', 'radio-specs');
   fact(grid, 'Site region', site.iata);
   fact(grid, 'Hardware', site.hardware);
@@ -133,7 +135,7 @@ function sourceInfo(info: RepeaterInfo, nodes: Nodes, pick: (id: string) => void
     section.append(grid);
     group.append(section);
   }
-  if (info.site) group.append(siteInfo(info.site, info.siteSource === 'beacon'));
+  if (info.site) group.append(siteInfo(info.site, info.siteSource));
   if (info.scopes?.id === info.id && (info.scopes.scopes.length || info.scopes.reports.length)) {
     const section = el('section', 'radio-section');
     section.append(scopeInspector(document, info.scopes, undefined, DEFAULT_SCOPES));
@@ -162,7 +164,10 @@ function sourceInfo(info: RepeaterInfo, nodes: Nodes, pick: (id: string) => void
     if (peers.length) group.append(section);
   }
   if (info.status === 'unmatched') group.append(el('p', 'radio-status', t('No matching Beacon record.')));
-  if (info.status === 'local' && !group.childElementCount) group.append(el('p', 'radio-status', t('Local observations only.')));
+  if (info.meshMapperStatus === 'unmatched') group.append(el('p', 'radio-status', t('No match in this MeshMapper region.')));
+  if (info.status === 'local' && !info.meshMapperStatus && !group.childElementCount) {
+    group.append(el('p', 'radio-status', t('Local observations only.')));
+  }
   return group;
 }
 
@@ -322,8 +327,8 @@ export function showRepeater(
     const status = el('p', 'radio-status', t('Checking station records…'));
     status.setAttribute('role', 'status');
     source.replaceChildren(status);
-    const unavailable = () => {
-      status.textContent = t('Station records unavailable.');
+    const unavailable = (message = t('Station records unavailable.')) => {
+      status.textContent = message;
       source.append(status, button('radio-retry', t('Retry'), () => void load()));
     };
     try {
@@ -335,7 +340,10 @@ export function showRepeater(
       if (info.id !== node.id || !['local', 'matched', 'unmatched', 'unavailable'].includes(info.status)) throw new Error();
       if (!dialog.open) return;
       source.replaceChildren(sourceInfo(info, nodes, id => follow(id)));
-      if (info.status === 'unavailable') unavailable();
+      const failures: string[] = [];
+      if (info.status === 'unavailable') failures.push(t('Beacon unavailable.'));
+      if (info.meshMapperStatus === 'unavailable') failures.push(t('Direct MeshMapper lookup unavailable.'));
+      if (failures.length) unavailable(failures.join(' '));
       revealScene(source);
     } catch {
       if (dialog.open) unavailable();

@@ -11,3 +11,7 @@ The browser stores only separate desktop/mobile views, map layer and route-windo
 New Map views enable Topo by default. The browser requests Mapzen elevation tiles for the visible area from `elevation-tiles-prod.s3.amazonaws.com`. The provider receives the visitor’s network address and requested tile coordinates. CartoLite adds no traffic data, browser keys or visitor identifiers. Turn off both Topo and 3D to stop new elevation requests. Terminal starts with both off. OpenFreeMap supplies default geography and buildings. Optional CARTO geography uses an operator-supplied public browser key.
 
 The atomic server checkpoint contains current topology and private resolver keys needed for restart. Treat it as private operational data: back it up encrypted, never publish it, and never attach a live copy to an issue.
+
+## Optional regional records
+
+When configured, CartoLite requests a regional MeshMapper repeater export on demand. MeshMapper receives the server address, time and integration credential over HTTPS. It receives no selected station identifier or browser headers. CartoLite matches records privately in memory and omits identity keys, exported coordinates, notes, administrator names and uploaded neighbour tables. See [directory privacy and caching](repeater-inspector.md#operator-settings).
