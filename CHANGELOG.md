@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.23.0 · Direct MeshMapper access
+
+- Show available site, radio and measured distance records directly from MeshMapper without requiring Beacon.
+- Keep the regional key private and share one regional refresh across viewers for 30 minutes. Only an exact identity match can enrich a displayed repeater. Local MQTT paths, scopes and live packet timing stay independent.
+- Label direct and imported records and distinguish missing matches from temporary failures in English and French.
+- Update Go to 1.27.5, golang.org/x/net to 0.64.0 and Vite to 8.4.4 for security fixes.
+
+[Setup and upgrade](docs/releases/0.23.0.md)
+
 ## 0.22.0 · Repeater details
 
 - Open **Repeater details** from a station card in Map, Netgraph or Terminal. Search neighbours and sort by recency, observation count or distance.

@@ -74,6 +74,23 @@ func TestRepeaterEndpointUsesLocalIDsAndRedactsUpstream(t *testing.T) {
 	if body := request("GET", id, "", "", http.StatusOK); !strings.Contains(body, `"status":"local"`) {
 		t.Fatal("disabled provider should still return local information")
 	}
+	server.SetMeshMapper(nil)
+	if server.mapper != nil || server.lookups != nil {
+		t.Fatal("disabled provider allocated lookup slots")
+	}
+	client, err := repeater.NewMeshMapper("AAA", "synthetic-credential")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.SetMeshMapper(client)
+	if server.mapper == nil || cap(server.lookups) != 12 {
+		t.Fatal("regional-only inspection bypassed concurrency limit")
+	}
+	for i := 0; i < cap(server.lookups); i++ {
+		server.lookups <- struct{}{}
+	}
+	request("GET", id, "", "", http.StatusServiceUnavailable)
+	server.mapper = nil
 	provider := &inspectorProvider{}
 	server.directory = provider
 	server.lookups = make(chan struct{}, 1)

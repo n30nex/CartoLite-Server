@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/n30nex/cartolite-server/backend/internal/repeater"
@@ -48,24 +49,29 @@ type Directory interface {
 	Lookup(context.Context, string) (repeater.Detail, error)
 }
 
+type SiteDirectory interface {
+	Lookup(context.Context, string) (*repeater.Site, error)
+}
+
 type ReportedPeer struct {
 	ID string `json:"id"`
 	repeater.Neighbor
 }
 
 type RepeaterInfo struct {
-	ID         string           `json:"id"`
-	Status     string           `json:"status"`
-	Scopes     *scopes.Node     `json:"scopes,omitempty"`
-	Beacon     *repeater.Detail `json:"beacon,omitempty"`
-	Peers      []ReportedPeer   `json:"peers,omitempty"`
-	Site       *repeater.Site   `json:"site,omitempty"`
-	SiteSource string           `json:"siteSource,omitempty"`
+	MeshMapperStatus string           `json:"meshMapperStatus,omitempty"`
+	ID               string           `json:"id"`
+	Status           string           `json:"status"`
+	Scopes           *scopes.Node     `json:"scopes,omitempty"`
+	Beacon           *repeater.Detail `json:"beacon,omitempty"`
+	Peers            []ReportedPeer   `json:"peers,omitempty"`
+	Site             *repeater.Site   `json:"site,omitempty"`
+	SiteSource       string           `json:"siteSource,omitempty"`
 }
 
 // Only a current, displayed repeater may be looked up. Directory observations
 // never enter the traffic graph, scopes, checkpoint, event stream or audio.
-func (e *Engine) RepeaterInfo(ctx context.Context, id string, directory Directory) (RepeaterInfo, bool) {
+func (e *Engine) RepeaterInfo(ctx context.Context, id string, directory Directory, mapper SiteDirectory) (RepeaterInfo, bool) {
 	index := e.repeaterIndex.Load()
 	if index == nil || !index.nodes[id].repeater {
 		return RepeaterInfo{}, false
@@ -73,7 +79,16 @@ func (e *Engine) RepeaterInfo(ctx context.Context, id string, directory Director
 	key := index.nodes[id].key
 	out := RepeaterInfo{ID: id, Status: "local"}
 	var detail repeater.Detail
-	if directory != nil && scopes.FullKey(key) && opaqueID("n", key) == id {
+	eligible := scopes.FullKey(key) && opaqueID("n", key) == id
+	var direct *repeater.Site
+	var siteErr error
+	var wait sync.WaitGroup
+	if eligible && mapper != nil {
+		// Run alongside Beacon so one slow directory cannot use up the
+		// other's deadline. Both clients enforce an eight-second limit.
+		wait.Go(func() { direct, siteErr = mapper.Lookup(ctx, key) })
+	}
+	if eligible && directory != nil {
 		var err error
 		detail, err = directory.Lookup(ctx, key)
 		switch {
@@ -86,6 +101,7 @@ func (e *Engine) RepeaterInfo(ctx context.Context, id string, directory Director
 			out.Beacon = &detail
 		}
 	}
+	wait.Wait()
 	index = e.repeaterIndex.Load()
 	current := index.nodes[id]
 	if current.key != key || !current.repeater {
@@ -95,6 +111,17 @@ func (e *Engine) RepeaterInfo(ctx context.Context, id string, directory Director
 	now := time.Now()
 	if current.site != nil && current.site.FetchedAt > now.Add(-72*time.Hour).UnixMilli() {
 		out.Site, out.SiteSource = current.site, "meshmapper"
+	}
+	if eligible && mapper != nil {
+		switch {
+		case errors.Is(siteErr, repeater.ErrNotFound):
+			out.MeshMapperStatus = "unmatched"
+		case siteErr != nil || direct == nil || direct.FetchedAt <= now.Add(-72*time.Hour).UnixMilli() || direct.FetchedAt > now.UnixMilli():
+			out.MeshMapperStatus = "unavailable"
+		default:
+			out.MeshMapperStatus = "matched"
+			out.Site, out.SiteSource = direct, "meshmapper"
+		}
 	}
 	if out.Beacon != nil {
 		if s := detail.MeshMapper; s != nil && s.FetchedAt > now.Add(-72*time.Hour).UnixMilli() && (out.Site == nil || s.FetchedAt > out.Site.FetchedAt) {

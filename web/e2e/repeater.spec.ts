@@ -99,6 +99,59 @@ for (const path of ['/netgraph/', '/terminal/']) {
   });
 }
 
+test('Direct MeshMapper lookup recovers without Beacon or a new feed', async ({ page }, info) => {
+  const french = info.project.name === 'mobile';
+  if (french) {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.addInitScript(() => localStorage.setItem('cartolite:language:v1', 'fr-CA'));
+  }
+  const { serverTime } = await visualFixture(page);
+  let requests = 0;
+  await page.route('**/api/repeaters/visual-a', route => route.fulfill({ json: {
+    id: 'visual-a', status: 'local',
+    ...(++requests === 1 ? { meshMapperStatus: 'unavailable' } : {
+      meshMapperStatus: 'matched', siteSource: 'meshmapper',
+      site: { hardware: 'Example Radio', iata: 'XYZ', fetchedAt: serverTime, heightM: 12, scopes: ['#example'],
+        discovery: { n: 42, newest: serverTime, p50Km: 15, p95Km: 22, maxKm: 35 } },
+    }),
+  } }));
+  await page.goto('/?node=visual-a');
+  await page.locator('.node-inspector .repeater-open').click();
+  const dialog = page.locator('dialog.repeater-dialog');
+  const source = dialog.locator('#repeater-source');
+  await expect(dialog).toBeVisible();
+  const siteButton = dialog.locator('[aria-controls="repeater-source"]');
+  if (await siteButton.isVisible()) await siteButton.click();
+  await expect(source).toContainText(french ? 'Accès direct à MeshMapper indisponible.' : 'Direct MeshMapper lookup unavailable.');
+  await expect(source).not.toContainText(/Beacon|Local observations|Observations locales/);
+  await source.locator('.radio-retry').click();
+  await expect(source.locator('h3')).toHaveText(french ? 'MeshMapper · Accès direct' : 'MeshMapper · Direct');
+  await expect(source).toContainText('Example Radio');
+  await expect(source).toContainText('#example');
+  await expect(source.locator('.radio-status, .radio-retry')).toHaveCount(0);
+  await source.locator('summary').click();
+  await expect(source.locator('.measured-range')).toContainText('42');
+  await expect(dialog.locator('.repeater-link')).toContainText('Visual Bravo');
+  await expect(page.locator('html')).toHaveAttribute('data-fixture-streams-opened', '1');
+  expect(requests).toBe(2);
+  await page.screenshot({ path: info.outputPath('meshmapper-direct.png') });
+});
+
+test('Beacon imports stay labelled when the regional lookup has no match', async ({ page }) => {
+  const { serverTime } = await visualFixture(page);
+  await page.route('**/api/repeaters/visual-a', route => route.fulfill({ json: {
+    id: 'visual-a', status: 'matched', meshMapperStatus: 'unmatched', beacon: { minFirmwareVersion: '1.14.0+' },
+    siteSource: 'beacon', site: { hardware: 'Example Radio', fetchedAt: serverTime },
+  } }));
+  await page.goto('/?node=visual-a');
+  await page.locator('.node-inspector .repeater-open').click();
+  const source = page.locator('#repeater-source');
+  await expect(source).toContainText('MeshMapper via Beacon');
+  await expect(source).toContainText('No match in this MeshMapper region.');
+  await expect(source).not.toContainText('MeshMapper · Direct');
+  await expect(source.locator('.radio-retry')).toHaveCount(0);
+});
+
 test('Repeater details retain local links when the directory is unavailable', async ({ page }) => {
   await visualFixture(page);
   await page.route('**/api/repeaters/**', route => route.fulfill({ status: 503, body: 'synthetic upstream error' }));

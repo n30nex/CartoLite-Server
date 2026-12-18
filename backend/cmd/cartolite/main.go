@@ -82,6 +82,7 @@ func run() error {
 		return err
 	}
 	api.SetPresentation(cfg.InstanceName, cfg.MapHome)
+	api.SetMeshMapper(cfg.MeshMapper)
 	api.SetBeacon(os.Getenv("BEACON_ORIGIN"))
 	server := newHTTPServer(ctx, cfg.HTTPAddr, api.Handler())
 	errors := make(chan error, 1)

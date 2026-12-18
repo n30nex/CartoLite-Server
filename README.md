@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
 
-[What changed in 0.22.0](docs/releases/0.22.0.md) · Explore repeater links, bearings and site records from the station card.
+[What changed in 0.23.0](docs/releases/0.23.0.md) · [Connect MeshMapper directly](#direct-meshmapper-setup) with a regional key.
 
 # CartoLite Server
 
@@ -10,7 +10,7 @@
 
 Turn a MeshCore MQTT feed into a geographic map, an interactive topology diagram and an optional ASCII map. One small service, no database, and no map key required. Published images run on **Intel/AMD and ARM64**, including 64-bit Raspberry Pi hosts.
 
-[Repeater details](docs/repeater-inspector.md) lets you search neighbours, compare distances and inspect links. Operators can optionally connect a public Beacon origin for radio and site records.
+[Repeater details](docs/repeater-inspector.md) lets you search neighbours, compare distances and inspect links. Connect MeshMapper, Beacon or both for optional radio and site records.
 
 ![CartoLite map with scope controls](https://github.com/n30nex/CartoLite-Server/releases/download/v0.21.0/scope-focus-1280.png)
 
@@ -56,6 +56,33 @@ docker compose logs --tail=100 -f cartolite
 ```
 
 `/healthz` checks the process; `/readyz` also checks feed readiness. A connected, quiet mesh can be ready without new packets. No separate log-file path or inbound MQTT port is needed.
+
+## Direct MeshMapper setup
+
+CartoLite can show a repeater’s radio, antenna, power, site height, reported scopes and measured mobile distances **without Beacon**. MQTT still supplies the map and links.
+
+1. Ask your [MeshMapper regional or group admin](https://wiki.meshmapper.net/api-keys/) for an **integration key** with Repeaters access and the matching region or group subdomain. Publishing observer data alone does not grant read access.
+2. Use the [0.23.0 Compose file](https://github.com/n30nex/CartoLite-Server/releases/download/v0.23.0/compose.yml). On upgrade, keep your existing `.env`, volume and custom settings. Update any existing image pin to `CARTOLITE_IMAGE=ghcr.io/n30nex/cartolite-server:0.23.0`. If you maintain your own Compose file, pass both new variables through to the service.
+3. Edit the private `.env` beside `compose.yml`. For a site at `abc.meshmapper.net`, use `abc`. Replace both example values. A blank `BEACON_ORIGIN` disables Beacon.
+
+```dotenv
+MESHMAPPER_REGION=abc
+MESHMAPPER_API_KEY=replace_with_your_integration_key
+BEACON_ORIGIN=
+```
+
+4. Apply the settings from the Compose directory.
+
+```sh
+chmod 600 .env
+docker compose pull
+docker compose up -d --force-recreate cartolite
+docker compose ps
+```
+
+5. Open a matching repeater and choose **Repeater details** → **Radio & site**. Look for **MeshMapper · Direct**. If the lookup fails, check `docker compose logs --tail=50 cartolite` and confirm the region and permissions with the key issuer. Never post your key or resolved Compose configuration.
+
+Leave both MeshMapper fields empty to disable direct reads. Beacon remains optional. Set `BEACON_ORIGIN` to a compatible public HTTPS origin to use both. See [lookup limits and troubleshooting](docs/repeater-inspector.md#operator-settings).
 
 ## Choose your pages
 
@@ -132,7 +159,7 @@ several observers of one transmission; they are not RF airtime or unique packet
 counts. Windows include the current partial UTC hour, with coverage gaps stated.
 Filtering markers does not claim that a connection carried a particular scope.
 
-Worldwide uses only this installation's MQTT. It needs no scope provider,
+The Worldwide scope overlay uses this installation’s MQTT. It needs no scope provider,
 MeshMapper key, Canadian catalogue or Beacon service. Imported Canada scope
 checkpoint extensions are ignored while existing topology remains compatible.
 
@@ -142,7 +169,7 @@ Public data contains sanitized node labels, locations and confirmed topology. It
 
 ## Development and releases
 
-Maintainer builds, tests, lockfile refreshes, screenshots and releases run in **GitHub Actions**. The toolchains are Node **24.22.1 LTS**, Go **1.27.4** and Playwright **1.61.1** with its matching pinned browser image. CI covers all npm dependencies, Go tests/vet/race, synthetic MQTT and privacy checks, browser/mobile rendering, long-session and performance checks, and container scanning.
+Maintainer builds, tests, lockfile refreshes, screenshots and releases run in **GitHub Actions**. The toolchains are Node **24.22.1 LTS**, Go **1.27.5** and Playwright **1.61.1** with its matching pinned browser image. CI covers all npm dependencies, Go tests/vet/race, synthetic MQTT and privacy checks, browser/mobile rendering, long-session and performance checks, and container scanning.
 
 The CI workflow's **Refresh dependency lockfiles** option exports a patch tied to its source commit for review. It does not run the qualification suite or publish an image. Apply the reviewed patch on the same branch, then run normal PR CI. See the [maintenance review](docs/maintenance-2026-10-26.md).
 
