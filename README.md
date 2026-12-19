@@ -6,7 +6,7 @@
 
 **A live, visual home for your MeshCore network.**
 
-[Install with Docker](#quick-start) · [Live examples](#live-examples) · [Latest release](https://github.com/n30nex/CartoLite-Server/releases/latest) · [Deployment guide](docs/deployment.md)
+[Install with Docker](#quick-start) · [Live examples](#live-examples) · [Windows viewer 1.1.0](#windows-desktop) · [Latest server release](https://github.com/n30nex/CartoLite-Server/releases/latest) · [Deployment guide](docs/deployment.md)
 
 Turn a MeshCore MQTT feed into a geographic map, an interactive topology diagram and an optional ASCII map. One small service, no database, and no map key required. Published images run on **Intel/AMD and ARM64**, including 64-bit Raspberry Pi hosts.
 
@@ -23,6 +23,14 @@ Turn a MeshCore MQTT feed into a geographic map, an interactive topology diagram
 - [Flatus Lifir](https://move.flatuslifir.is/)
 
 Community installations may run different releases and enable different pages.
+
+## Windows desktop
+
+[Installer (2.66 MB)](https://github.com/n30nex/CartoLite/releases/download/windows-v1.1.0/CartoLite-Windows-1.1.0-x64-Setup.exe) · [Portable EXE (661 KB)](https://github.com/n30nex/CartoLite/releases/download/windows-v1.1.0/CartoLite-Windows-1.1.0-x64-Portable.exe) · [1.1.0 release notes and checksums](https://github.com/n30nex/CartoLite/releases/tag/windows-v1.1.0)
+
+The viewer includes all three live examples. To connect to your own CartoLite Server, press **Ctrl+L**, choose **Add server** and enter its web address. The viewer runs on Windows 10 or 11 x64 with Microsoft WebView2. You can use it without installing Docker or entering MQTT credentials.
+
+For portable use, save the single EXE in a writable folder. When upgrading, keep your existing `Data` folder beside it to retain saved servers and settings. Both downloads are unsigned. [Setup, verification and keyboard shortcuts](https://github.com/n30nex/CartoLite/blob/windows-v1.1.0/windows/README.md).
 
 ## Quick start
 
