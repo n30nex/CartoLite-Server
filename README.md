@@ -1,4 +1,4 @@
-[What changed in 0.23.0](docs/releases/0.23.0.md) · [Connect MeshMapper directly](#direct-meshmapper-setup) with a regional key.
+[What changed in 0.23.1](docs/releases/0.23.1.md) · [Connect MeshMapper directly](#direct-meshmapper-setup) with a regional key.
 
 # CartoLite Server
 
@@ -75,7 +75,7 @@ docker compose logs --tail=100 -f cartolite
 CartoLite can show a repeater’s radio, antenna, power, site height, reported scopes and measured mobile distances **without Beacon**. MQTT still supplies the map and links.
 
 1. Ask your [MeshMapper regional or group admin](https://wiki.meshmapper.net/api-keys/) for an **integration key** with Repeaters access and the matching region or group subdomain. Publishing observer data alone does not grant read access.
-2. Use the [0.23.0 Compose file](https://github.com/n30nex/CartoLite-Server/releases/download/v0.23.0/compose.yml). On upgrade, keep your existing `.env`, volume and custom settings. Update any existing image pin to `CARTOLITE_IMAGE=ghcr.io/n30nex/cartolite-server:0.23.0`. If you maintain your own Compose file, pass both new variables through to the service.
+2. Use the [0.23.1 Compose file](https://github.com/n30nex/CartoLite-Server/releases/download/v0.23.1/compose.yml). On upgrade, keep your existing `.env`, volume and custom settings. Update any existing image pin to `CARTOLITE_IMAGE=ghcr.io/n30nex/cartolite-server:0.23.1`. If you maintain your own Compose file, pass both new variables through to the service.
 3. Edit the private `.env` beside `compose.yml`. For a site at `abc.meshmapper.net`, use `abc`. Replace both example values. A blank `BEACON_ORIGIN` disables Beacon.
 
 ```dotenv
