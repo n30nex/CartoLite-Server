@@ -152,6 +152,11 @@ for (const path of ['/', '/netgraph/']) {
 
 for (const [path, view] of [['/', 'map'], ['/netgraph/', 'netgraph'], ['/terminal/', 'terminal']] as const) {
   test('Visual polish live counter, signal arcs and view art ' + view, async ({page}, info) => {
+    const artwork = new Set<string>();
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (/\/(?:signal-sky|cartolite-cover)[^/]*\.(?:jpe?g|webp|avif|png)$/i.test(path)) artwork.add(path);
+    });
     await visualFixture(page, 10.2, true);
     await page.goto(path);
     const root = page.locator('html');
@@ -162,7 +167,7 @@ for (const [path, view] of [['/', 'map'], ['/netgraph/', 'netgraph'], ['/termina
     await expect(badge).toBeVisible();
     await expect(badge).toHaveAttribute('data-total', '0');
     await expect(badge).toHaveAttribute('data-sweeping', 'false');
-    expect(await page.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('signal-sky')))).toBe(false);
+    expect([...artwork]).toEqual([]);
     for (const [i, kind] of ['Advert','Trace','Text','ACK','Control'].entries()) {
       await visualPacket(page, i + 1, kind);
       await page.waitForTimeout(175);
@@ -181,16 +186,33 @@ for (const [path, view] of [['/', 'map'], ['/netgraph/', 'netgraph'], ['/termina
     await visualPacket(page, 6, 'Text');
     await expect(badge).toHaveAttribute('data-total', '6');
     await expect(badge).toHaveAttribute('data-sweeping', 'false');
-    await openViewMenu(page);
+    expect([...artwork]).toEqual([]);
     const art = page.locator('#view-panel .signal-sky');
+    if (info.project.name === 'desktop') {
+      await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'reduce' });
+      await openViewMenu(page);
+      await expect(art).toBeHidden();
+      expect([...artwork]).toEqual([]);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('#view-button')).toBeFocused();
+      await page.emulateMedia({ forcedColors: 'none', reducedMotion: 'reduce' });
+    }
+    await openViewMenu(page);
     if (page.viewportSize()!.height > 540) {
       await expect(art).toBeVisible();
-      await art.evaluate(async el => {
+      const banner = await art.evaluate(async el => {
         const img = new Image();
         img.src = getComputedStyle(el).backgroundImage.split('"')[1]!;
         await img.decode();
-        if (img.naturalWidth < 800) throw Error('Missing edition artwork');
+        return { path: new URL(img.src).pathname, width: img.naturalWidth, height: img.naturalHeight };
       });
+      expect(banner.path).toContain('/signal-sky-' + view);
+      expect(banner.width).toBeGreaterThanOrEqual(800);
+      expect(banner.width / banner.height).toBeCloseTo(3, 2);
+      expect([...artwork]).toEqual([banner.path]);
+    } else {
+      await expect(art).toBeHidden();
+      expect([...artwork]).toEqual([]);
     }
     await page.screenshot({path: info.outputPath(view === 'map' ? 'signal-views.png' : 'signal-views-' + view + '.png')});
     await expect(root).toHaveAttribute('data-fixture-streams-opened','1');

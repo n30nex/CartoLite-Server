@@ -1,5 +1,3 @@
-<p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
-
 [What changed in 0.23.0](docs/releases/0.23.0.md) · [Connect MeshMapper directly](#direct-meshmapper-setup) with a regional key.
 
 # CartoLite Server
@@ -12,9 +10,16 @@ Turn a MeshCore MQTT feed into a geographic map, an interactive topology diagram
 
 [Repeater details](docs/repeater-inspector.md) lets you search neighbours, compare distances and inspect links. Connect MeshMapper, Beacon or both for optional radio and site records.
 
+<p align="center"><a href="docs/visual-assets.md"><img src="web/public/cartolite-cover.jpg" width="680" alt="CartoLite Server with a radio tower above a chain of islands at night"></a></p>
+
+<details>
+<summary>See the map with sample traffic</summary>
+
 ![CartoLite map with scope controls](https://github.com/n30nex/CartoLite-Server/releases/download/v0.21.0/scope-focus-1280.png)
 
 *Screenshots use synthetic traffic. [More screenshots and verification](https://github.com/n30nex/CartoLite-Server/releases/latest).*
+
+</details>
 
 ## Live examples
 
@@ -117,7 +122,7 @@ The counter at the top left tracks packets received during this visit. The arcs 
 
 <p>
   <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.21.0/live-signal.png" width="49%" alt="Live packet counter and signal arcs">
-  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.21.0/signal-views.png" width="49%" alt="View picker with orbital artwork">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.21.0/signal-views.png" width="49%" alt="View picker in version 0.21.0">
 </p>
 
 ## Preview your settings
