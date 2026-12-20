@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.23.1 · Island view artwork
+
+- Open the view picker to see an island bay on Map, an orbital mesh on Netgraph and a pixel-art radio tower on Terminal.
+- The picker loads just the current view’s banner when opened. Short screens and forced-colour mode keep the space for controls.
+- New cover art appears in the README and link preview metadata. The image stays on your server. Some preview services require an absolute URL.
+
+[Upgrade and rollback](docs/releases/0.23.1.md)
+
 ## 0.23.0 · Direct MeshMapper access
 
 - Show available site, radio and measured distance records directly from MeshMapper without requiring Beacon.

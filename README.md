@@ -1,6 +1,4 @@
-<p align="center"><img src="docs/assets/cartolite-server-logo.png" width="140" alt="CartoLite Server"></p>
-
-[What changed in 0.23.0](docs/releases/0.23.0.md) · [Connect MeshMapper directly](#direct-meshmapper-setup) with a regional key.
+[What changed in 0.23.1](docs/releases/0.23.1.md) · [Connect MeshMapper directly](#direct-meshmapper-setup) with a regional key.
 
 # CartoLite Server
 
@@ -12,9 +10,16 @@ Turn a MeshCore MQTT feed into a geographic map, an interactive topology diagram
 
 [Repeater details](docs/repeater-inspector.md) lets you search neighbours, compare distances and inspect links. Connect MeshMapper, Beacon or both for optional radio and site records.
 
+<p align="center"><a href="docs/visual-assets.md"><img src="web/public/cartolite-cover.jpg" width="680" alt="CartoLite Server with a radio tower above a chain of islands at night"></a></p>
+
+<details>
+<summary>See the map with sample traffic</summary>
+
 ![CartoLite map with scope controls](https://github.com/n30nex/CartoLite-Server/releases/download/v0.21.0/scope-focus-1280.png)
 
 *Screenshots use synthetic traffic. [More screenshots and verification](https://github.com/n30nex/CartoLite-Server/releases/latest).*
+
+</details>
 
 ## Live examples
 
@@ -70,7 +75,7 @@ docker compose logs --tail=100 -f cartolite
 CartoLite can show a repeater’s radio, antenna, power, site height, reported scopes and measured mobile distances **without Beacon**. MQTT still supplies the map and links.
 
 1. Ask your [MeshMapper regional or group admin](https://wiki.meshmapper.net/api-keys/) for an **integration key** with Repeaters access and the matching region or group subdomain. Publishing observer data alone does not grant read access.
-2. Use the [0.23.0 Compose file](https://github.com/n30nex/CartoLite-Server/releases/download/v0.23.0/compose.yml). On upgrade, keep your existing `.env`, volume and custom settings. Update any existing image pin to `CARTOLITE_IMAGE=ghcr.io/n30nex/cartolite-server:0.23.0`. If you maintain your own Compose file, pass both new variables through to the service.
+2. Use the [0.23.1 Compose file](https://github.com/n30nex/CartoLite-Server/releases/download/v0.23.1/compose.yml). On upgrade, keep your existing `.env`, volume and custom settings. Update any existing image pin to `CARTOLITE_IMAGE=ghcr.io/n30nex/cartolite-server:0.23.1`. If you maintain your own Compose file, pass both new variables through to the service.
 3. Edit the private `.env` beside `compose.yml`. For a site at `abc.meshmapper.net`, use `abc`. Replace both example values. A blank `BEACON_ORIGIN` disables Beacon.
 
 ```dotenv
@@ -117,7 +122,7 @@ The counter at the top left tracks packets received during this visit. The arcs 
 
 <p>
   <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.21.0/live-signal.png" width="49%" alt="Live packet counter and signal arcs">
-  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.21.0/signal-views.png" width="49%" alt="View picker with orbital artwork">
+  <img src="https://github.com/n30nex/CartoLite-Server/releases/download/v0.21.0/signal-views.png" width="49%" alt="View picker in version 0.21.0">
 </p>
 
 ## Preview your settings

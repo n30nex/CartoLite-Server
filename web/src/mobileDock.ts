@@ -16,6 +16,7 @@ export function mountMobileDock(controls: HTMLElement, navigation: HTMLElement, 
   </section>`;
   const button = host.querySelector<HTMLButtonElement>('#view-button')!;
   const panel = host.querySelector<HTMLElement>('#view-panel')!;
+  panel.dataset.view = view.toLowerCase();
   const actions = host.querySelector<HTMLElement>('.view-actions')!;
   actions.before(navigation);
   controls.prepend(host);

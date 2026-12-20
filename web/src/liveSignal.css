@@ -42,11 +42,20 @@ html:root #topbar .brand { gap:5px; }
 /* Artwork is decorative. Hidden view menus and closed dialogs request no image. */
 .signal-sky { display:none; }
 #view-panel:not([hidden]) > .signal-sky, .about-dialog[open] > .signal-sky {
-  display:block; position:relative; background:var(--field-bg) url('./assets/signal-sky.jpg') center 40% / cover;
+  display:block; position:relative; background:var(--field-bg) center / cover no-repeat;
   width:100%; border-radius:var(--radius-control); box-shadow:inset 0 0 0 1px #acddff33;
 }
 #view-panel:not([hidden]) > .signal-sky { height:clamp(56px,9vh,90px); margin:3px 0 6px; }
-.about-dialog[open] > .signal-sky { aspect-ratio:3; margin:12px 0 16px; }
+#view-panel[data-view="map"]:not([hidden]) > .signal-sky { background-image:url('./assets/signal-sky-map.jpg'); }
+#view-panel[data-view="netgraph"]:not([hidden]) > .signal-sky { background-image:url('./assets/signal-sky-netgraph.jpg'); }
+#view-panel[data-view="terminal"]:not([hidden]) > .signal-sky {
+  background-image:url('./assets/signal-sky-terminal.jpg');
+  background-position:center 18%;
+}
+.about-dialog[open] > .signal-sky {
+  aspect-ratio:3; margin:12px 0 16px;
+  background-image:url('./assets/signal-sky.jpg');
+}
 @media(max-height:540px), (forced-colors:active) {
   #view-panel:not([hidden]) > .signal-sky, .about-dialog[open] > .signal-sky { display:none; }
 }
