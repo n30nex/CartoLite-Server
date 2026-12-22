@@ -1,5 +1,20 @@
 # CartoLite delivery roadmap
 
+## Living Mesh · Planned
+
+**14 December 2026** · Worldwide **0.30.0** is a proposed target. The current release remains [0.21.0](releases/0.21.0.md). All six phases are planned for isolated previews in Canada and Worldwide before production.
+
+| Phase | Planned work | What to verify in preview |
+| --- | --- | --- |
+| 1 · Rendering | Compare the existing WebGL2 effects with a WebGPU prototype. | Run the same three-hop Chase on both. Check frame pacing, responsiveness, memory and recovery on hardware. |
+| 2 · Replay and Events | Add a 15-minute, tab-only timeline, an Events drawer and grouped in-app notices. | Mark gaps and return to live in one tap without repeating sounds or alerts. |
+| 3 · Vector Chase | Track confirmed hops for 2–4 seconds each with an explicit delay indicator and distinct packet effects. | Stop at gaps, respect Follow exclusions and keep ordinary Follow available. |
+| 4 · Map and Globe | Refine Midnight Cartography and add an optional Globe within Map. | Toggle environmental effects separately. Reserve changing network brightness for the Activity layer. |
+| 5 · Netgraph and Terminal | Offer three graph environments and optional CRT effects. | Preserve geographic groups, station selection, keyboard controls and readability. |
+| 6 · Release review | Compare both previews with their released versions. | Verify key-free setup, anonymous pulls, fresh installs and upgrades on AMD64 and ARM64. |
+
+Start with the [first demo and acceptance criteria](living-mesh.md). Keep the public traffic API and server retention unchanged. Record implementation and release evidence separately from this plan.
+
 ## Three views · Major redesign
 
 Phase 6 brings the three views together in the [0.21.0 release review](releases/0.21.0.md). It covers station search, live inspection, startup, background recovery and rendering. The [previous art and motion release](releases/0.20.0.md) supplies the comparison scenes. Physical phone checks and a continuous 24-hour soak remain separate field checks.
